@@ -1,0 +1,38 @@
+name: Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Check out the game
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Ensure Android API 34 tooling
+        shell: bash
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-34/android.jar" || ! -x "$ANDROID_HOME/build-tools/34.0.0/aapt2" ]]; then
+            sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+          fi
+      - name: Build and verify the signed APK
+        run: python3 scripts/build_apk.py
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: rank-finale-debug-apk
+          path: build/rank-finale-debug.apk
+          if-no-files-found: error
+          compression-level: 0

@@ -1,0 +1,11 @@
+/build/
+__pycache__/
+*.py[cod]
+*.apk
+*.apks
+*.aab
+*.keystore
+*.jks
+/.idea/
+/.gradle/
+local.properties

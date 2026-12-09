@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#171221">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>排位群终章</title>
+  <link rel="stylesheet" href="ui.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main id="game" aria-label="排位群终章">
+    <section class="screen home" data-screen="home" aria-labelledby="game-title">
+      <header class="home-top">
+        <div class="wordmark">
+          <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span>pjsk 国服排位交流小窝</span>
+        </div>
+        <button type="button" class="glass compact" data-go="arcade"><span class="fourdots" aria-hidden="true"></span>小游戏</button>
+      </header>
+      <div class="hero">
+        <div class="hero-intro">
+          <p class="eyebrow"><span></span>第五次群活动</p>
+          <h1 id="game-title">排位群<span>终章</span></h1>
+          <p class="hero-sub">从十几个人到四百多人，<br>我们在排位里相遇。</p>
+          <button type="button" class="primary start" data-go="story"><span id="home-resume">开始阅读</span><span aria-hidden="true" class="arrow">↗</span></button>
+        </div>
+      </div>
+      <footer class="home-foot"><span class="version">玩法雏形</span><span class="sound-label">建议横屏游玩</span></footer>
+    </section>
+
+    <section class="screen story" id="story-stage" data-screen="story" aria-labelledby="story-chapter" hidden>
+      <header class="screen-bar story-bar">
+        <button type="button" class="glass back" data-go="home"><span aria-hidden="true">‹</span>首页</button>
+        <div class="story-heading"><p id="story-location">排位交流小窝</p><h1 id="story-chapter">初次连线</h1></div>
+        <div class="story-tools">
+          <button type="button" id="story-history" class="glass compact">记录</button>
+          <button type="button" id="story-auto" class="glass compact" aria-pressed="false">自动</button>
+        </div>
+      </header>
+      <div class="story-bottom">
+        <div id="story-choices" class="choices" hidden></div>
+        <div class="dialogue" id="story-dialogue">
+          <div class="dialogue-meta"><span id="story-speaker">旁白</span><span id="story-progress"></span></div>
+          <p id="story-text" aria-live="polite"></p>
+          <div class="dialogue-controls">
+            <button type="button" id="story-prev" class="quiet" aria-label="上一句"><span aria-hidden="true">‹</span> 上一句</button>
+            <button type="button" id="story-next" class="primary next">下一句 <span aria-hidden="true">›</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen arcade" data-screen="arcade" aria-labelledby="arcade-title" hidden>
+      <header class="screen-bar">
+        <button type="button" class="glass back" data-go="home"><span aria-hidden="true">‹</span>首页</button>
+        <div class="view-title"><h1 id="arcade-title">小游戏</h1></div>
+      </header>
+      <div class="arcade-grid">
+        <button type="button" class="game-card quiz-card" data-go="quiz">
+          <span class="card-art quiz-art" aria-hidden="true"><i></i><b>“</b><i></i></span>
+          <span class="card-copy"><strong>这是谁说的？</strong><small>读一句，认出发言者</small></span>
+          <span class="card-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button type="button" class="game-card rhythm-card" data-go="rhythm">
+          <span class="card-art rhythm-art" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span class="card-copy"><strong>四键节奏练习</strong><small>踩着拍子击中音符</small></span>
+          <span class="card-arrow" aria-hidden="true">↗</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="screen quiz" data-screen="quiz" aria-labelledby="quiz-title" hidden>
+      <header class="screen-bar">
+        <button type="button" class="glass back" data-go="arcade"><span aria-hidden="true">‹</span>小游戏</button>
+        <div class="view-title"><h1 id="quiz-title">这是谁说的？</h1><p>虚构示例题</p></div>
+        <span class="counter" id="quiz-progress"></span>
+      </header>
+      <div class="quiz-panel">
+        <blockquote id="quiz-quote"></blockquote>
+        <div class="quiz-options" id="quiz-options"></div>
+        <div class="quiz-foot">
+          <p id="quiz-feedback" aria-live="polite"></p>
+          <button type="button" id="quiz-next" class="primary" hidden>下一题 <span aria-hidden="true">›</span></button>
+          <button type="button" id="quiz-restart" class="primary" hidden>再玩一次</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen rhythm" data-screen="rhythm" aria-labelledby="rhythm-title" hidden>
+      <header class="screen-bar">
+        <button type="button" class="glass back" data-go="arcade"><span aria-hidden="true">‹</span>小游戏</button>
+        <div class="view-title"><h1 id="rhythm-title">四键节奏练习</h1><p>原创示例谱面</p></div>
+      </header>
+      <div class="rhythm-body">
+        <div class="rhythm-board" aria-label="四条轨道">
+          <div class="rhythm-notes" id="rhythm-notes" aria-hidden="true">
+            <div class="note-lane" id="rhythm-lane-0"></div>
+            <div class="note-lane" id="rhythm-lane-1"></div>
+            <div class="note-lane" id="rhythm-lane-2"></div>
+            <div class="note-lane" id="rhythm-lane-3"></div>
+          </div>
+          <div class="rhythm-pads">
+            <button type="button" data-lane="0" aria-label="第一轨 D">D</button>
+            <button type="button" data-lane="1" aria-label="第二轨 F">F</button>
+            <button type="button" data-lane="2" aria-label="第三轨 J">J</button>
+            <button type="button" data-lane="3" aria-label="第四轨 K">K</button>
+          </div>
+        </div>
+        <div class="rhythm-side">
+          <dl><div><dt>分数</dt><dd id="rhythm-score">0</dd></div><div><dt>连击</dt><dd id="rhythm-combo">0</dd></div></dl>
+          <p id="rhythm-status" aria-live="polite">音符到达判定线时，点击轨道下方的按键。</p>
+          <button type="button" id="rhythm-start" class="primary">开始练习 <span aria-hidden="true">›</span></button>
+          <button type="button" id="rhythm-sound" class="glass compact" aria-pressed="true">节拍声</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="history-dialog" class="history" aria-labelledby="history-title">
+    <div class="history-head"><h2 id="history-title">剧情记录</h2><button type="button" class="glass compact" id="history-close">关闭</button></div>
+    <ol id="history-list" class="history-list" tabindex="0"></ol>
+    <button type="button" id="story-restart" class="quiet restart">从头阅读</button>
+  </dialog>
+</body>
+</html>
