@@ -12,11 +12,11 @@
   <meta name="theme-color" content="#67f0d6">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'">
   <title>排位群终章</title>
-  <link rel="stylesheet" href="ui.css?v=30">
-  <script defer src="quiz_bank.js?v=30"></script>
-  <script defer src="charts/you_and_aizu.js?v=30"></script>
-  <script defer src="charts/younithm.js?v=30"></script>
-  <script defer src="app.js?v=30"></script>
+  <link rel="stylesheet" href="ui.css?v=31">
+  <script defer src="quiz_bank.js?v=31"></script>
+  <script defer src="charts/you_and_aizu.js?v=31"></script>
+  <script defer src="charts/younithm.js?v=31"></script>
+  <script defer src="app.js?v=31"></script>
 </head>
 <body>
   <main id="game" aria-label="排位群终章">
@@ -126,7 +126,6 @@
         <button type="button" class="pjsk-event-banner" data-go="storyselect" data-se="title">
           <span class="event-tag">5TH EVENT · 500 DAYS</span>
           <strong>排位群终章</strong>
-          <small>从十几个人到四百多人，我们在排位里相遇。</small>
         </button>
 
         <nav class="pjsk-home-dock" aria-label="主导航">
@@ -313,7 +312,7 @@
         </div>
       </div>
 
-      <div class="story-restore-hint" id="story-restore-hint" hidden>轻触屏幕任意位置恢复界面</div>
+      <div class="story-restore-hint" id="story-restore-hint" hidden>轻触恢复界面</div>
     </section>
 
     <!-- 3. ARCADE / LIVE MODE SELECT (PJSK 3.0+ FLOATING WHITE CIRCLE BACK + OFFICIAL CARDS) -->
@@ -339,7 +338,6 @@
           <img class="mode-card-bg" src="pjsk/ui/btn_live_free.png" alt="" aria-hidden="true">
           <span class="mode-card-label">
             <strong>歌曲演奏</strong>
-            <small>LIVE · 选曲与演出模式</small>
           </span>
         </button>
 
@@ -347,7 +345,6 @@
           <img class="mode-card-bg" src="pjsk/ui/btn_live_multi.png" alt="" aria-hidden="true">
           <span class="mode-card-label">
             <strong>这是谁说的？</strong>
-            <small>群友言论全集 · 每轮随机 10 题</small>
           </span>
         </button>
       </div>
@@ -363,7 +360,6 @@
           </button>
           <div class="pjsk-title-pill">
             <h1 id="quiz-title">这是谁说的？</h1>
-            <span id="quiz-subtitle">群友言论全集 · 每轮随机 10 题</span>
           </div>
         </div>
         <div class="float-right">
@@ -465,8 +461,7 @@
             <!-- 10-Second Auto-Start Countdown after Episode 1 -->
             <div class="ready-auto-countdown" id="ready-auto-countdown" hidden>
               <div class="rac-top">
-                <strong id="ready-countdown-text">10 秒后自动开始演出</strong>
-                <span>可点击右侧开始，或点齿轮修改设置</span>
+                <strong id="ready-countdown-text">10 秒后自动开始</strong>
               </div>
               <div class="rac-track" aria-hidden="true"><i id="ready-countdown-fill" style="width: 100%"></i></div>
             </div>
@@ -545,7 +540,6 @@
                     <svg class="ss-gear-svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.49.49 0 0 0-.49-.42h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.58.23-1.12.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.51.39 1.05.71 1.63.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.58-.23 1.12-.55 1.63-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/></svg>
                   </button>
                 </div>
-                <span class="ss-auto-sub" id="ss-auto-sub" hidden></span>
               </div>
             </div>
           </div>
@@ -607,7 +601,7 @@
       </header>
 
       <div class="rhythm-stage-wrap">
-        <div class="rhythm-stage" id="rhythm-notes" aria-label="四条轨道">
+        <div class="rhythm-stage" id="rhythm-notes" aria-label="十二轨谱面区">
           <!-- Persistent Framed Song Jacket + Floor Reflection behind the 4K Lane (exact match to fumen.MP4!) -->
           <div class="stage-jacket-backdrop" aria-hidden="true">
             <div class="sjb-frame">
@@ -653,20 +647,7 @@
               </linearGradient>
             </defs>
             <polygon points="466,64 534,64 1046.56,560 -46.56,560" fill="url(#laneFill)"/>
-            <g id="lane-group-4k">
-              <polygon id="rhythm-lane-0" class="lane-beam-poly" points="466,64 483,64 226.72,560 -46.56,560" fill="url(#laneBeamGrad)"/>
-              <polygon id="rhythm-lane-1" class="lane-beam-poly" points="483,64 500,64 500,560 226.72,560" fill="url(#laneBeamGrad)"/>
-              <polygon id="rhythm-lane-2" class="lane-beam-poly" points="500,64 517,64 773.28,560 500,560" fill="url(#laneBeamGrad)"/>
-              <polygon id="rhythm-lane-3" class="lane-beam-poly" points="517,64 534,64 1046.56,560 773.28,560" fill="url(#laneBeamGrad)"/>
-              <polygon id="rhythm-flash-0" class="lane-flash-poly" points="466,64 483,64 226.72,560 -46.56,560" fill="url(#laneBeamGrad)"/>
-              <polygon id="rhythm-flash-1" class="lane-flash-poly" points="483,64 500,64 500,560 226.72,560" fill="url(#laneBeamGrad)"/>
-              <polygon id="rhythm-flash-2" class="lane-flash-poly" points="500,64 517,64 773.28,560 500,560" fill="url(#laneBeamGrad)"/>
-              <polygon id="rhythm-flash-3" class="lane-flash-poly" points="517,64 534,64 1046.56,560 773.28,560" fill="url(#laneBeamGrad)"/>
-              <line x1="483" y1="64" x2="226.72" y2="560" stroke="url(#laneInnerGrad)" stroke-width="1.4"/>
-              <line x1="500" y1="64" x2="500" y2="560" stroke="url(#laneInnerGrad)" stroke-width="1.5"/>
-              <line x1="517" y1="64" x2="773.28" y2="560" stroke="url(#laneInnerGrad)" stroke-width="1.4"/>
-            </g>
-            <g id="lane-group-12k" style="display:none">
+            <g id="lane-group-12k">
               <polygon id="rhythm-12k-beam-0" class="lane-beam-poly" points="466,64 477.33,64 135.63,560 -46.56,560" fill="url(#laneBeamGrad)"/>
               <polygon id="rhythm-12k-beam-1" class="lane-beam-poly" points="477.33,64 488.67,64 317.81,560 135.63,560" fill="url(#laneBeamGrad)"/>
               <polygon id="rhythm-12k-beam-2" class="lane-beam-poly" points="488.67,64 500,64 500,560 317.81,560" fill="url(#laneBeamGrad)"/>

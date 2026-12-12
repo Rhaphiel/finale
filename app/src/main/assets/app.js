@@ -1314,8 +1314,6 @@
   const fxSparks = [];
   const fxLaneFlashes = [];
   const laneSvg = document.querySelector('.pjsk-lane-svg');
-  const laneGroup4k = $('lane-group-4k');
-  const laneGroup12k = $('lane-group-12k');
   const touchSurfaceEl = $('rhythm-touch-surface');
   const judgeImg = $('rhythm-judge-img');
   const timingImg = $('rhythm-timing-img');
@@ -1343,10 +1341,7 @@
   const resumeCountdownEl = $('live-resume-countdown');
   const settingsDialog = $('live-settings-dialog');
   const importDialog = $('ss-import-dialog');
-  const lanes = Array.from({ length: 4 }, (_, index) => $(`rhythm-lane-${index}`));
-  const laneFlashes = Array.from({ length: 4 }, (_, index) => $(`rhythm-flash-${index}`));
   const lanes12k = Array.from({ length: 6 }, (_, index) => $(`rhythm-12k-beam-${index}`));
-  const laneFlashes12k = Array.from({ length: 6 }, (_, index) => $(`rhythm-12k-flash-${index}`));
   const whiteFlashEl = $('live-white-flash');
   const cutsceneOverlay = $('cutscene-overlay');
   const cutsceneVideo = $('cutscene-video');
@@ -1401,6 +1396,17 @@
     holdEndLateGood: 141.7,
     hitLine: 73.47,
   };
+  // Exact Project SEKAI shipped lane-widening tolerances (OpenSekai Atlas JudgeTuning.Shipped)
+  // Every chart runs on the unified 12-lane highway (0..12); 4K notes are 3 lanes wide ([0..3],[3..6],[6..9],[9..12]).
+  const JUDGE_LANE_OFFSET_NORMAL = 1.25;
+  const JUDGE_LANE_OFFSET_LONG = 1.5;
+  const JUDGE_LANE_OFFSET_FLICK = 1.5;
+
+  function getNoteLaneOffset(note) {
+    if (note.flick || note.tailFlick) return JUDGE_LANE_OFFSET_FLICK;
+    if (note.isHold) return JUDGE_LANE_OFFSET_LONG;
+    return JUDGE_LANE_OFFSET_NORMAL;
+  }
 
   function calcScoreRank(sc) {
     if (sc >= 1000000) return 'SS';
@@ -1449,14 +1455,15 @@
     }
   }
 
-  // ====== MULTI-SONG CATALOG (4K MALODY + 12K NATIVE PJSK SUS) ======
+  // ====== MULTI-SONG CATALOG (UNIFIED 12-LANE HIGHWAY: 4K = 3-LANE WIDE NOTES + 12K NATIVE PJSK SUS) ======
   function unpackBundledNotes(tuples) {
     return (tuples || []).map((t) => {
+      const col = Math.max(0, Math.min(3, Number(t[0]) || 0));
       const endAt = t[2] > 0 ? t[2] : undefined;
       return {
         type: endAt && endAt > t[1] ? 'slide' : 'tap',
-        lane: t[0],
-        w: 1,
+        lane: col * 3,
+        w: 3,
         at: t[1],
         endAt,
         isHold: Boolean(endAt && endAt > t[1]),
@@ -1555,8 +1562,9 @@
       }
       map.you_and_aizu = {
         id: 'you_and_aizu',
-        mode: '4k',
-        laneCount: 4,
+        mode: '12k',
+        keyScheme: '4k',
+        laneCount: 12,
         tag: '',
         title: b.title || 'You & 合図',
         artist: b.artist || 'TAK',
@@ -1577,8 +1585,9 @@
     } else {
       map.you_and_aizu = {
         id: 'you_and_aizu',
-        mode: '4k',
-        laneCount: 4,
+        mode: '12k',
+        keyScheme: '4k',
+        laneCount: 12,
         tag: '',
         title: 'You & 合図',
         artist: 'TAK',
@@ -1727,31 +1736,14 @@
   function syncAutoLiveUi() {
     const btn = $('ss-ready-auto-btn');
     const lbl = $('ss-auto-btn-label');
-    const sub = $('ss-auto-sub');
     if (!btn || !songData) return;
-    const postRelease = isPostRelease();
     const allowed = isAutoAllowedForChart(songData.id, selectedDiff);
     if (!allowed) autoLiveEnabled = false;
     btn.classList.toggle('is-locked', !allowed);
     btn.disabled = !allowed;
     btn.setAttribute('aria-pressed', String(Boolean(allowed && autoLiveEnabled)));
     if (lbl) {
-      lbl.textContent = !allowed ? 'AUTO 未解锁' : (autoLiveEnabled ? 'AUTO ON' : 'AUTO OFF');
-    }
-    if (sub) {
-      if (!allowed) {
-        sub.textContent = '需先 LIVE CLEAR 该谱面后方可开启 AUTO';
-        sub.classList.add('is-warn');
-        sub.hidden = false;
-      } else if (autoLiveEnabled) {
-        sub.textContent = postRelease
-          ? '观赏模式 · 不计入记录与解锁'
-          : 'AUTO LIVE 已开启';
-        sub.classList.remove('is-warn');
-        sub.hidden = false;
-      } else {
-        sub.hidden = true;
-      }
+      lbl.textContent = !allowed ? 'AUTO' : (autoLiveEnabled ? 'AUTO ON' : 'AUTO OFF');
     }
   }
 
@@ -1786,7 +1778,7 @@
       }
       const remainMs = Math.max(0, readyCountdownEndAt - performance.now());
       const remainSec = Math.ceil(remainMs / 1000);
-      if (txt) txt.textContent = `${remainSec} 秒后自动开始演出`;
+      if (txt) txt.textContent = `${remainSec} 秒后自动开始`;
       if (fill) fill.style.width = `${((remainMs / readyCountdownDurationMs) * 100).toFixed(1)}%`;
       if (remainMs <= 0) {
         cancelReadyCountdown();
@@ -2131,31 +2123,35 @@
     const rawNotes = [];
     for (const item of data.note) {
       if (!item || typeof item.column !== 'number' || !Array.isArray(item.beat)) continue;
-      const lane = cols === 4
+      const col = cols === 4
         ? Math.max(0, Math.min(3, Math.floor(item.column)))
         : Math.max(0, Math.min(3, Math.floor((item.column / cols) * 4)));
+      const lane = col * 3;
       const at = Math.round(beatToMs(beatToNumber(item.beat)) - soundOffset);
       let endAt = null;
       if (Array.isArray(item.endbeat)) {
         const computedEnd = Math.round(beatToMs(beatToNumber(item.endbeat)) - soundOffset);
         if (computedEnd > at + 45) endAt = computedEnd;
       }
-      rawNotes.push({ lane, at, endAt, isHold: endAt !== null, critical: false });
+      rawNotes.push({ lane, w: 3, at, endAt, isHold: endAt !== null, critical: false });
     }
 
     if (!rawNotes.length) {
-      throw new Error('谱面中没有可游玩的 4K 音符');
+      throw new Error('谱面中没有可游玩的音符');
     }
 
     rawNotes.sort((a, b) => a.at - b.at || a.lane - b.lane);
     const minAt = rawNotes[0].at;
     const leadIn = minAt < 1500 ? Math.ceil(1500 - minAt) : 0;
     const parsedNotes = rawNotes.map((n) => ({
+      type: n.isHold ? 'slide' : 'tap',
       lane: n.lane,
+      w: n.w,
       at: n.at + leadIn,
       endAt: n.endAt !== null ? n.endAt + leadIn : undefined,
       isHold: n.isHold,
       critical: false,
+      flick: '',
     }));
 
     // Highlight simultaneous chords with gold critical notes
@@ -2380,8 +2376,8 @@
   const heldKeys12k = new Set(); // 6 zones (0..5) covering lanes [z*2, z*2+2]
   const pointerLanes = new Map();
   const activeTouches12k = new Map(); // pointerId -> { lane, startX, startY, flicked }
-  let activeLaneCount = 4;
-  let is12kMode = false;
+  let activeLaneCount = 12;
+  let is12kMode = true;
   let frameId = 0;
   let introTimer = 0;
   let introFadeTimer = 0;
@@ -2745,7 +2741,7 @@
     const unlockBanner = $('result-unlock-banner');
     if (unlockBanner) {
       if (spectatorOnly) {
-        unlockBanner.textContent = 'AUTO LIVE 观赏模式 · 本次成绩不计入记录与解锁';
+        unlockBanner.textContent = 'AUTO 观赏模式 · 不计入记录';
         unlockBanner.hidden = false;
       } else if (newlyUnlocked.length) {
         unlockBanner.textContent = `✦ 已解锁：${newlyUnlocked.join(' / ')} ✦`;
@@ -2841,25 +2837,21 @@
 
   applyLiveSettings();
 
-  function isLanePressed(lane) {
-    if (heldKeys.has(lane)) return true;
-    for (const v of pointerLanes.values()) {
-      if (v === lane) return true;
+  function isSpanPressed(lane, w = 1, offset = JUDGE_LANE_OFFSET_LONG) {
+    const minL = lane - offset;
+    const maxL = lane + w + offset;
+    for (const pt of activeTouches12k.values()) {
+      if (pt.lane >= minL && pt.lane <= maxL) return true;
     }
-    return false;
-  }
-
-  function isSpanPressed(lane, w = 1) {
-    if (!is12kMode) return isLanePressed(lane);
-    const minL = lane - 0.85;
-    const maxL = lane + w + 0.85;
+    for (const c of heldKeys) {
+      const kMin = c * 3;
+      const kMax = kMin + 3;
+      if (kMax >= minL && kMin <= maxL) return true;
+    }
     for (const z of heldKeys12k) {
       const zMin = z * 2;
       const zMax = zMin + 2;
       if (zMax >= minL && zMin <= maxL) return true;
-    }
-    for (const pt of activeTouches12k.values()) {
-      if (pt.lane >= minL && pt.lane <= maxL) return true;
     }
     return false;
   }
@@ -2981,18 +2973,18 @@
   }
 
   function setPadState() {
-    for (let lane = 0; lane < 4; lane += 1) {
-      const active = !is12kMode && isLanePressed(lane);
-      lanes[lane]?.classList.toggle('is-lit', active);
-    }
     for (let z = 0; z < 6; z += 1) {
-      let lit = false;
-      if (is12kMode) {
-        if (heldKeys12k.has(z)) lit = true;
-        else {
-          for (const pt of activeTouches12k.values()) {
-            if (pt.lane >= z * 2 && pt.lane <= z * 2 + 2) { lit = true; break; }
-          }
+      const zMin = z * 2;
+      const zMax = zMin + 2;
+      let lit = heldKeys12k.has(z);
+      if (!lit) {
+        for (const c of heldKeys) {
+          if (c * 3 + 3 > zMin && c * 3 < zMax) { lit = true; break; }
+        }
+      }
+      if (!lit) {
+        for (const pt of activeTouches12k.values()) {
+          if (pt.lane >= zMin - 0.2 && pt.lane <= zMax + 0.2) { lit = true; break; }
         }
       }
       lanes12k[z]?.classList.toggle('is-lit', lit);
@@ -3343,10 +3335,8 @@
       autoBadge.hidden = !autoLiveRun;
       autoBadge.textContent = isPostRelease() ? 'AUTO LIVE · 观赏模式' : 'AUTO LIVE';
     }
-    activeLaneCount = songData.laneCount || 4;
-    is12kMode = songData.mode === '12k';
-    if (laneGroup4k) laneGroup4k.style.display = is12kMode ? 'none' : '';
-    if (laneGroup12k) laneGroup12k.style.display = is12kMode ? '' : 'none';
+    activeLaneCount = 12;
+    is12kMode = true;
     timing.beat = diff.beatMs || 333.333;
     buildSvSegments(diff.sv);
     if ($('stage-bg-jacket')) $('stage-bg-jacket').src = songData.jacket;
@@ -3668,7 +3658,7 @@
     const rightY = [];
     for (let i = 0; i <= steps; i += 1) {
       const t = t0 + (t1 - t0) * (i / steps);
-      const vis = Math.max(0, Math.min(timing.lead, scrollPosAt(t) - nowPos));
+      const vis = Math.max(-timing.normalGood, Math.min(timing.lead, scrollPosAt(t) - nowPos));
       const { s, yPct, trackW } = projectNote(vis);
       const y = (yPct / 100) * ch;
       const sp = samplePathAt(points, t);
@@ -3922,10 +3912,10 @@
           judgeSingleNoteHit(note, now, note.at);
         }
 
-        const pressedNow = autoLiveRun ? (note.headState === 'hit') : isSpanPressed(curSpan.lane, curSpan.w);
+        const pressedNow = autoLiveRun ? (note.headState === 'hit') : isSpanPressed(curSpan.lane, curSpan.w, JUDGE_LANE_OFFSET_LONG);
 
         // 0. Trace slide head auto-catch when finger/key is already touching the span
-        if (note.headState === 'pending' && note.headTrace && Math.abs(deltaHead) <= timing.normalPerfect && isSpanPressed(note.lane, note.w)) {
+        if (note.headState === 'pending' && note.headTrace && Math.abs(deltaHead) <= timing.normalPerfect && isSpanPressed(note.lane, note.w, JUDGE_LANE_OFFSET_NORMAL)) {
           note.headState = 'hit';
           note.holding = true;
           note.lastHeldAt = now;
@@ -3981,7 +3971,7 @@
             if (tk.resolved) continue;
             if (elapsed >= tk.at) {
               tk.resolved = true;
-              const caughtTick = isSpanPressed(tk.lane, tk.w) || pressedNow || (now - note.lastHeldAt <= 55);
+              const caughtTick = isSpanPressed(tk.lane, tk.w, JUDGE_LANE_OFFSET_LONG) || pressedNow || (now - note.lastHeldAt <= 55);
               if (caughtTick) {
                 const pts = nextNotePoints('PERFECT');
                 combo += 1;
@@ -4053,7 +4043,7 @@
         continue;
       }
 
-      if (note.type === 'trace' && Math.abs(delta) <= timing.normalPerfect && isSpanPressed(note.lane, note.w)) {
+      if (note.type === 'trace' && Math.abs(delta) <= timing.normalPerfect && isSpanPressed(note.lane, note.w, JUDGE_LANE_OFFSET_NORMAL)) {
         note.resolved = true;
         const pts = nextNotePoints('PERFECT');
         combo += 1;
@@ -4117,15 +4107,10 @@
             fill = 'rgba(84, 245, 198, 0.72)'; stroke = 'rgba(186, 255, 236, 0.94)';
           }
 
-          if (is12kMode && note.points) {
-            const tH = note.headState !== 'pending' ? Math.max(note.at, elapsed) : note.at;
-            const tT = Math.min(note.endAt, elapsed + timing.lead);
-            drawCanvasCurvedRibbon(ctx, note.points, nowPos, tH, Math.max(tH + 1, tT), 8, 0.03, cw, ch, fill, stroke, 1.8);
-          } else {
-            const sH = Math.min(1.18, Math.max(laneGeo.r, headProj.s));
-            const sT = Math.min(sH, Math.max(laneGeo.r, tailProj.s));
-            drawCanvas4kRibbon(ctx, note.lane, sH, sT, cw, ch, fill, stroke);
-          }
+          const tH = note.headState !== 'pending' ? Math.max(note.at, elapsed) : note.at;
+          const tT = Math.min(note.endAt, elapsed + timing.lead);
+          const steps = (note.points && note.points.length <= 2) ? 1 : 8;
+          drawCanvasCurvedRibbon(ctx, note.points, nowPos, tH, Math.max(tH + 1, tT), steps, 0.04, cw, ch, fill, stroke, 1.8);
         }
         ctx.restore();
       }
@@ -4152,7 +4137,7 @@
       }
 
       // 2c. Hold Ticks, Head Caps & Tail Caps
-      const widthScale = is12kMode ? 1.05 : 1.18;
+      const widthScale = 1.06;
       for (const item of visibleHolds) {
         const { note, visTail, curSpan, tailSpan, headProj, tailProj } = item;
 
@@ -4424,97 +4409,95 @@
     checkBossLifeFail();
   }
 
-  function strike(lane) {
+  function strike12k(touchLane, extraRadius = 0, isFlickSwipe = false) {
     if (!running || paused || autoLiveRun) return;
     const now = performance.now();
     const elapsed = (now - startedAt) - liveSettings.offset;
-    let note = null;
-    for (let i = activeNoteCursor; i < notes.length; i += 1) {
-      const entry = notes[i];
-      if (entry.at - elapsed > timing.hitWindow) break;
-      if (entry.lane === lane && !entry.resolved && entry.headState === 'pending' && Math.abs(entry.at - elapsed) <= timing.hitWindow) {
-        note = entry;
-        break;
-      }
-    }
-    if (!note) {
-      for (let i = activeNoteCursor; i < notes.length; i += 1) {
-        const entry = notes[i];
-        if (entry.at > elapsed) break;
-        if (entry.lane === lane && entry.isHold && !entry.resolved && entry.headState !== 'pending' && !entry.holding && elapsed <= entry.endAt + timing.holdEndLateGood) {
-          entry.holding = true;
-          entry.lastHeldAt = now;
-          entry.lastSparkAt = now;
-          spawnTapBurst(lane, entry.critical, true, 1);
-          triggerLaneFlash(lane, entry.critical, 1);
-          return;
-        }
-      }
-      return;
-    }
-    judgeSingleNoteHit(note, now, elapsed);
-  }
 
-  function strike12k(centerLane, radiusLanes = 0.85, isFlickSwipe = false) {
-    if (!running || paused || autoLiveRun) return;
-    const now = performance.now();
-    const elapsed = (now - startedAt) - liveSettings.offset;
-    const hitMin = centerLane - radiusLanes;
-    const hitMax = centerLane + radiusLanes;
-
-    // If swiping/flicking, first check any active slide with a flick tail in window
+    // 1. If swiping/flicking, resolve ALL active flick-tail slides in window whose widened hitbox covers touchLane
     if (isFlickSwipe) {
+      let flickedAny = false;
       for (let i = activeNoteCursor; i < notes.length; i += 1) {
         const entry = notes[i];
         if (entry.at > elapsed) break;
         if (entry.isHold && entry.tailFlick && !entry.resolved && entry.headState !== 'pending') {
           const deltaTail = entry.endAt - elapsed;
-          const tailPt = entry.points ? entry.points[entry.points.length - 1] : { lane: entry.lane, w: entry.w };
-          if (deltaTail <= timing.holdEndEarlyGood && deltaTail >= -timing.holdEndLateGood && (tailPt.lane + tailPt.w >= hitMin && tailPt.lane <= hitMax)) {
+          const tailPt = entry.points ? entry.points[entry.points.length - 1] : { lane: entry.lane, w: entry.w || 1 };
+          const off = JUDGE_LANE_OFFSET_FLICK + extraRadius;
+          if (
+            deltaTail <= timing.holdEndEarlyGood
+            && deltaTail >= -timing.holdEndLateGood
+            && touchLane >= tailPt.lane - off
+            && touchLane <= tailPt.lane + tailPt.w + off
+          ) {
             resolveHoldTail(entry, now, judgeHoldEnd(deltaTail), deltaTail);
-            return;
+            flickedAny = true;
           }
         }
       }
+      if (flickedAny) return;
     }
 
-    let note = null;
+    // 2. Collect ALL unresolved pending notes in timing window whose OpenSekai widened hitbox covers touchLane
+    const candidates = [];
     for (let i = activeNoteCursor; i < notes.length; i += 1) {
       const entry = notes[i];
       if (entry.at - elapsed > timing.hitWindow) break;
       if (entry.resolved || entry.headState !== 'pending') continue;
       if (isFlickSwipe && !entry.flick) continue;
       if (Math.abs(entry.at - elapsed) <= timing.hitWindow) {
-        const nMin = entry.lane - 0.55;
-        const nMax = entry.lane + (entry.w || 1) + 0.55;
-        if (nMax >= hitMin && nMin <= hitMax) {
-          note = entry;
-          break;
+        const off = getNoteLaneOffset(entry) + extraRadius;
+        const nMin = entry.lane - off;
+        const nMax = entry.lane + (entry.w || 1) + off;
+        if (touchLane >= nMin && touchLane <= nMax) {
+          candidates.push(entry);
         }
       }
     }
 
-    if (!note) {
-      if (!isFlickSwipe) {
-        for (let i = activeNoteCursor; i < notes.length; i += 1) {
-          const entry = notes[i];
-          if (entry.at > elapsed) break;
-          if (entry.isHold && !entry.resolved && entry.headState !== 'pending' && !entry.holding && elapsed <= entry.endAt + timing.holdEndLateGood) {
-            const sp = samplePathAt(entry.points, elapsed);
-            if (sp.lane + sp.w + 0.8 >= hitMin && sp.lane - 0.8 <= hitMax) {
-              entry.holding = true;
-              entry.lastHeldAt = now;
-              entry.lastSparkAt = now;
-              spawnTapBurst(sp.lane, entry.critical, true, sp.w);
-              triggerLaneFlash(sp.lane, entry.critical, sp.w);
-              return;
-            }
+    // OpenSekai PickForOneFinger + Shared-Boundary Multi-Note Judgement:
+    // Prefer a GREAT/PERFECT note over an expired GOOD/MISS note, then judge ALL simultaneous notes
+    // within 14ms of targetAt so placing a finger between two adjacent tracks hits BOTH tracks at once!
+    if (candidates.length > 0) {
+      let target = candidates[0];
+      const targetGr = target.critical ? timing.critGreat : timing.normalGreat;
+      if (Math.abs(target.at - elapsed) > targetGr) {
+        for (let k = 1; k < candidates.length; k += 1) {
+          const c = candidates[k];
+          const cGr = c.critical ? timing.critGreat : timing.normalGreat;
+          if (Math.abs(c.at - elapsed) <= cGr) {
+            target = c;
+            break;
           }
+        }
+      }
+      const targetAt = target.at;
+      for (const entry of candidates) {
+        if (Math.abs(entry.at - targetAt) <= 14) {
+          judgeSingleNoteHit(entry, now, elapsed);
         }
       }
       return;
     }
-    judgeSingleNoteHit(note, now, elapsed);
+
+    // 3. Mid-hold catch-up: catch ALL unheld active holds overlapping touchLane
+    if (!isFlickSwipe) {
+      for (let i = activeNoteCursor; i < notes.length; i += 1) {
+        const entry = notes[i];
+        if (entry.at > elapsed) break;
+        if (entry.isHold && !entry.resolved && entry.headState !== 'pending' && !entry.holding && elapsed <= entry.endAt + timing.holdEndLateGood) {
+          const sp = samplePathAt(entry.points, elapsed);
+          const off = JUDGE_LANE_OFFSET_LONG + extraRadius;
+          if (touchLane >= sp.lane - off && touchLane <= sp.lane + sp.w + off) {
+            entry.holding = true;
+            entry.lastHeldAt = now;
+            entry.lastSparkAt = now;
+            spawnTapBurst(sp.lane, entry.critical, true, sp.w);
+            triggerLaneFlash(sp.lane, entry.critical, sp.w);
+          }
+        }
+      }
+    }
   }
 
   // ====== SONG SELECT, READY SCREEN & PRE-LIVE INTRO INTERACTIONS ======
@@ -4728,43 +4711,41 @@
       return;
     }
     if (screen !== 'rhythm' || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
-    if (is12kMode) {
-      if (event.code === 'Space') {
+    if (event.code === 'Space') {
+      event.preventDefault();
+      strike12k(6, 6, true);
+      return;
+    }
+    if (songData.keyScheme === '4k') {
+      const col = keyLanes.indexOf(event.code);
+      if (col >= 0) {
         event.preventDefault();
-        strike12k(6, 6, true);
+        heldKeys.add(col);
+        setPadState();
+        strike12k(col * 3 + 1.5, 0, false);
         return;
       }
-      const zone = keyLanes12k.indexOf(event.code);
-      if (zone < 0) return;
-      event.preventDefault();
-      heldKeys12k.add(zone);
-      setPadState();
-      strike12k(zone * 2 + 1, 1.35, false);
-      return;
     }
-    const lane = keyLanes.indexOf(event.code);
-    if (lane < 0) return;
+    const zone = keyLanes12k.indexOf(event.code);
+    if (zone < 0) return;
     event.preventDefault();
-    heldKeys.add(lane);
+    heldKeys12k.add(zone);
     setPadState();
-    strike(lane);
+    strike12k(zone * 2 + 1, 0, false);
   });
   document.addEventListener('keyup', (event) => {
-    if (is12kMode) {
-      const zone = keyLanes12k.indexOf(event.code);
-      if (zone >= 0) {
-        heldKeys12k.delete(zone);
-        setPadState();
-      }
-      return;
+    const col = keyLanes.indexOf(event.code);
+    if (col >= 0 && heldKeys.has(col)) {
+      heldKeys.delete(col);
+      setPadState();
     }
-    const lane = keyLanes.indexOf(event.code);
-    if (lane >= 0) {
-      heldKeys.delete(lane);
+    const zone = keyLanes12k.indexOf(event.code);
+    if (zone >= 0 && heldKeys12k.has(zone)) {
+      heldKeys12k.delete(zone);
       setPadState();
     }
   });
-  // Exact Collinear Perspective Multi-Touch Handler (4K & 12K — maps every (x, y) to the exact visual trapezoid lane!)
+  // Exact Collinear Perspective Multi-Touch Handler (Unified 12-Lane Highway for ALL Charts!)
   function clientPointToNormX(clientX, clientY) {
     const rect = noteField.getBoundingClientRect();
     const xPct = ((clientX - rect.left) / Math.max(1, rect.width)) * 100;
@@ -4777,47 +4758,31 @@
   if (touchSurfaceEl) {
     touchSurfaceEl.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
-      touchSurfaceEl.setPointerCapture?.(event.pointerId);
+      try { touchSurfaceEl.setPointerCapture?.(event.pointerId); } catch {}
       const normX = clientPointToNormX(event.clientX, event.clientY);
-      if (is12kMode) {
-        const lane = Math.max(0, Math.min(12, normX * 12));
-        activeTouches12k.set(event.pointerId, {
-          lane,
-          startX: event.clientX,
-          startY: event.clientY,
-          flicked: false,
-        });
-        setPadState();
-        strike12k(lane, 0.95, false);
-      } else {
-        const lane = Math.max(0, Math.min(3, Math.floor(normX * 4)));
-        pointerLanes.set(event.pointerId, lane);
-        setPadState();
-        strike(lane);
-      }
+      const lane = Math.max(0, Math.min(12, normX * 12));
+      activeTouches12k.set(event.pointerId, {
+        lane,
+        startX: event.clientX,
+        startY: event.clientY,
+        flicked: false,
+      });
+      setPadState();
+      strike12k(lane, 0, false);
     });
     touchSurfaceEl.addEventListener('pointermove', (event) => {
-      if (is12kMode) {
-        const pt = activeTouches12k.get(event.pointerId);
-        if (!pt) return;
-        const normX = clientPointToNormX(event.clientX, event.clientY);
-        pt.lane = Math.max(0, Math.min(12, normX * 12));
-        setPadState();
-        const dx = event.clientX - pt.startX;
-        const dy = event.clientY - pt.startY;
-        if (!pt.flicked && Math.hypot(dx, dy) >= 16) {
-          pt.flicked = true;
-          pt.startX = event.clientX;
-          pt.startY = event.clientY;
-          strike12k(pt.lane, 1.35, true);
-        }
-      } else if (pointerLanes.has(event.pointerId)) {
-        const normX = clientPointToNormX(event.clientX, event.clientY);
-        const lane = Math.max(0, Math.min(3, Math.floor(normX * 4)));
-        if (pointerLanes.get(event.pointerId) !== lane) {
-          pointerLanes.set(event.pointerId, lane);
-          setPadState();
-        }
+      const pt = activeTouches12k.get(event.pointerId);
+      if (!pt) return;
+      const normX = clientPointToNormX(event.clientX, event.clientY);
+      pt.lane = Math.max(0, Math.min(12, normX * 12));
+      setPadState();
+      const dx = event.clientX - pt.startX;
+      const dy = event.clientY - pt.startY;
+      if (!pt.flicked && Math.hypot(dx, dy) >= 14) {
+        pt.flicked = true;
+        pt.startX = event.clientX;
+        pt.startY = event.clientY;
+        strike12k(pt.lane, 0, true);
       }
     });
     const releaseTouch = (event) => {
