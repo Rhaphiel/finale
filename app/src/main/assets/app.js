@@ -977,6 +977,8 @@
     unlockState.hopeUnlocked = false;
     unlockState.adieuUnlocked = false;
     unlockState.ep2Unlocked = false;
+    autoLiveEnabled = false;
+    autoLiveRun = false;
     selectedDiffBySong.you_and_aizu = 'hard';
     bossState.younithmUnlocked = false;
     bossState.younithmCleared = false;
@@ -1611,6 +1613,57 @@
     return '';
   }
 
+  // Built-in AUTO LIVE Mode:
+  // - Pre-release (< 2027-01-15 12:00 UTC+8): available on all unlocked charts and triggers unlocks/cutscenes for testing.
+  // - Post-release (>= 2027-01-15 12:00 UTC+8): pure spectator mode (no record save/unlocks) and requires LIVE CLEAR per chart.
+  const AUTO_LIVE_RELEASE_MS = Date.parse('2027-01-15T12:00:00+08:00');
+  let autoLiveEnabled = false;
+  let autoLiveRun = false;
+
+  function isPostRelease(nowMs = Date.now()) {
+    return nowMs >= AUTO_LIVE_RELEASE_MS;
+  }
+
+  function isChartCleared(songId, diffId) {
+    const st = getSongRecord(songId, diffId)?.status || 'none';
+    return st === 'clear' || st === 'fc' || st === 'ap';
+  }
+
+  function isAutoAllowedForChart(songId, diffId, nowMs = Date.now()) {
+    return !isPostRelease(nowMs) || isChartCleared(songId, diffId);
+  }
+
+  function syncAutoLiveUi() {
+    const btn = $('ss-ready-auto-btn');
+    const lbl = $('ss-auto-btn-label');
+    const sub = $('ss-auto-sub');
+    if (!btn || !songData) return;
+    const postRelease = isPostRelease();
+    const allowed = isAutoAllowedForChart(songData.id, selectedDiff);
+    if (!allowed) autoLiveEnabled = false;
+    btn.classList.toggle('is-locked', !allowed);
+    btn.disabled = !allowed;
+    btn.setAttribute('aria-pressed', String(Boolean(allowed && autoLiveEnabled)));
+    if (lbl) {
+      lbl.textContent = !allowed ? 'AUTO 未解锁' : (autoLiveEnabled ? 'AUTO ON' : 'AUTO OFF');
+    }
+    if (sub) {
+      if (!allowed) {
+        sub.textContent = '需先 LIVE CLEAR 该谱面后方可开启 AUTO';
+        sub.classList.add('is-warn');
+        sub.hidden = false;
+      } else if (autoLiveEnabled) {
+        sub.textContent = postRelease
+          ? '观赏模式 · 不计入记录与解锁'
+          : 'AUTO LIVE 已开启';
+        sub.classList.remove('is-warn');
+        sub.hidden = false;
+      } else {
+        sub.hidden = true;
+      }
+    }
+  }
+
   // 10-Second Auto-Start Ready Countdown (after Episode 1)
   let pendingReadyCountdown = false;
   let readyCountdownTimer = 0;
@@ -2192,6 +2245,7 @@
       if (songData.audioName) parts.push(`音频：${songData.audioName}`);
       statusEl.textContent = parts.join(' · ');
     }
+    syncAutoLiveUi();
     syncGlitchTicker();
     applyGlitchTexts();
   }
@@ -2509,15 +2563,18 @@
 
     const prevRec = getSongRecord(songData.id, diff.id) || { hiScore: 0, rank: '', status: 'none' };
     const prevHi = prevRec.hiScore || 0;
-    const isNewRecord = intScore > prevHi && intScore > 0;
+    const spectatorOnly = Boolean(autoLiveRun && isPostRelease());
+    const isNewRecord = !spectatorOnly && intScore > prevHi && intScore > 0;
     const rankOrder = { '': 0, D: 1, C: 2, B: 3, A: 4, S: 5, SS: 6 };
     const statusOrder = { none: 0, finish: 1, clear: 2, fc: 3, ap: 4 };
-    setSongRecord(songData.id, diff.id, {
-      hiScore: Math.max(prevHi, intScore),
-      rank: rankOrder[rank] >= rankOrder[prevRec.rank || ''] ? rank : prevRec.rank,
-      status: statusOrder[finishStatus] >= statusOrder[prevRec.status || 'none'] ? finishStatus : prevRec.status,
-    });
-    saveSongRecords();
+    if (!spectatorOnly) {
+      setSongRecord(songData.id, diff.id, {
+        hiScore: Math.max(prevHi, intScore),
+        rank: rankOrder[rank] >= rankOrder[prevRec.rank || ''] ? rank : prevRec.rank,
+        status: statusOrder[finishStatus] >= statusOrder[prevRec.status || 'none'] ? finishStatus : prevRec.status,
+      });
+      saveSongRecords();
+    }
 
     if ($('result-jacket-img')) {
       $('result-jacket-img').src = songData.jacket;
@@ -2531,27 +2588,32 @@
     }
     if ($('result-lv-pill')) $('result-lv-pill').textContent = `歌曲等级 ${diff.level}`;
 
-    // Progressive Difficulty & Episode 2 Unlocks
+    // Progressive Difficulty & Episode 2 Unlocks (disabled in post-release AUTO spectator mode)
     const newlyUnlocked = [];
-    if (songData.id === 'you_and_aizu' && diff.id === 'hard' && finishStatus === 'ap' && !unlockState.hopeUnlocked) {
-      unlockState.hopeUnlocked = true;
-      newlyUnlocked.push('HOPE V 难度');
-    }
-    if (songData.id === 'you_and_aizu' && diff.id === 'expert' && (counts.MISS || 0) <= 10 && !unlockState.adieuUnlocked) {
-      unlockState.adieuUnlocked = true;
-      newlyUnlocked.push('ADIEU VII 难度');
-    }
-    if (songData.id === 'you_and_aizu' && diff.id === 'master' && intScore >= 970000 && !unlockState.ep2Unlocked) {
-      unlockState.ep2Unlocked = true;
-      newlyUnlocked.push('第2话 解锁条件');
-    }
-    if (newlyUnlocked.length) {
-      saveUnlockState();
-      syncStorySelectUi();
+    if (!spectatorOnly) {
+      if (songData.id === 'you_and_aizu' && diff.id === 'hard' && finishStatus === 'ap' && !unlockState.hopeUnlocked) {
+        unlockState.hopeUnlocked = true;
+        newlyUnlocked.push('HOPE V 难度');
+      }
+      if (songData.id === 'you_and_aizu' && diff.id === 'expert' && (counts.MISS || 0) <= 10 && !unlockState.adieuUnlocked) {
+        unlockState.adieuUnlocked = true;
+        newlyUnlocked.push('ADIEU VII 难度');
+      }
+      if (songData.id === 'you_and_aizu' && diff.id === 'master' && intScore >= 970000 && !unlockState.ep2Unlocked) {
+        unlockState.ep2Unlocked = true;
+        newlyUnlocked.push('第2话 解锁条件');
+      }
+      if (newlyUnlocked.length) {
+        saveUnlockState();
+        syncStorySelectUi();
+      }
     }
     const unlockBanner = $('result-unlock-banner');
     if (unlockBanner) {
-      if (newlyUnlocked.length) {
+      if (spectatorOnly) {
+        unlockBanner.textContent = 'AUTO LIVE 观赏模式 · 本次成绩不计入记录与解锁';
+        unlockBanner.hidden = false;
+      } else if (newlyUnlocked.length) {
         unlockBanner.textContent = `✦ 已解锁：${newlyUnlocked.join(' / ')} ✦`;
         unlockBanner.hidden = false;
       } else {
@@ -2559,14 +2621,14 @@
       }
     }
 
-    // Boss Unlock / Clear progression hooks (update cleared flag BEFORE rendering Result rank!)
-    pendingBossUnlock = Boolean(
+    // Boss Unlock / Clear progression hooks (disabled in post-release AUTO spectator mode)
+    pendingBossUnlock = !spectatorOnly && Boolean(
       songData.id === 'you_and_aizu'
       && diff.id === 'master'
       && (finishStatus === 'fc' || finishStatus === 'ap')
       && !bossState.younithmUnlocked
     );
-    if (songData.id === 'younithm' && finishStatus !== 'finish') {
+    if (!spectatorOnly && songData.id === 'younithm' && finishStatus !== 'finish') {
       bossState.younithmCleared = true;
       saveBossState();
     }
@@ -2607,6 +2669,7 @@
     if (clearScreen) clearScreen.hidden = false;
     if (rhythmScreen) rhythmScreen.dataset.livePhase = 'result';
 
+    syncAutoLiveUi();
     syncGlitchTicker();
     applyGlitchTexts();
   }
@@ -2969,6 +3032,7 @@
     clearJudgeSprite();
     if (endBanner) endBanner.hidden = true;
     if (clearScreen) clearScreen.hidden = true;
+    if ($('live-auto-badge')) $('live-auto-badge').hidden = true;
     if (startOverlay) {
       startOverlay.hidden = false;
       startOverlay.classList.remove('is-fading');
@@ -3008,6 +3072,7 @@
       const charterSuffix = (songData.showCharterInIntro && diff.creator) ? `　谱师：${diff.creator}` : '';
       $('intro-song-vocal').textContent = `${baseVocal}${charterSuffix}`;
     }
+    syncAutoLiveUi();
     syncGlitchTicker();
     applyGlitchTexts();
   }
@@ -3130,6 +3195,12 @@
     stopRhythm();
     applyLiveSettings();
     const diff = getActiveDiff();
+    autoLiveRun = Boolean(autoLiveEnabled && isAutoAllowedForChart(songData.id, diff.id));
+    const autoBadge = $('live-auto-badge');
+    if (autoBadge) {
+      autoBadge.hidden = !autoLiveRun;
+      autoBadge.textContent = isPostRelease() ? 'AUTO LIVE · 观赏模式' : 'AUTO LIVE';
+    }
     activeLaneCount = songData.laneCount || 4;
     is12kMode = songData.mode === '12k';
     if (laneGroup4k) laneGroup4k.style.display = is12kMode ? 'none' : '';
@@ -3278,6 +3349,7 @@
     }
     if (endBanner) endBanner.hidden = true;
     if (clearScreen) clearScreen.hidden = true;
+    if ($('live-auto-badge')) $('live-auto-badge').hidden = !autoLiveRun;
     if (rhythmScreen) rhythmScreen.dataset.livePhase = 'playing';
     noteField.dataset.active = 'true';
     rhythmValues();
@@ -3558,7 +3630,14 @@
         const visTail = note.endPos - nowPos;
         const curSpan = note.points ? samplePathAt(note.points, Math.max(note.at, Math.min(note.endAt, elapsed))) : { lane: note.lane, w: note.w || 1 };
         const tailSpan = note.points ? note.points[note.points.length - 1] : { lane: note.lane, w: note.w || 1 };
-        const pressedNow = isSpanPressed(curSpan.lane, curSpan.w);
+
+        // AUTO LIVE: automatically hit hold head at exact 0ms PERFECT
+        if (autoLiveRun && note.headState === 'pending' && deltaHead <= 0) {
+          triggerLaneFlash(note.lane, note.critical, note.w || 1);
+          judgeSingleNoteHit(note, now, note.at);
+        }
+
+        const pressedNow = autoLiveRun ? (note.headState === 'hit') : isSpanPressed(curSpan.lane, curSpan.w);
 
         // 0. Trace slide head auto-catch when finger/key is already touching the span
         if (note.headState === 'pending' && note.headTrace && Math.abs(deltaHead) <= timing.normalPerfect && isSpanPressed(note.lane, note.w)) {
@@ -3654,6 +3733,10 @@
               }
               continue;
             }
+          } else if (autoLiveRun && deltaTail <= 0) {
+            triggerLaneFlash(tailSpan.lane, Boolean(note.tailCritical || note.critical), tailSpan.w || 1);
+            resolveHoldTail(note, now, 'PERFECT', 0);
+            continue;
           } else if (deltaTail < -timing.holdEndLateGood) {
             // Explicit 12K flick-tail expiry
             resolveHoldTail(note, now, 'MISS', deltaTail);
@@ -3824,6 +3907,13 @@
 
       // Single Note: Tap, Critical, Flick, or Trace/Friction
       const delta = note.at - elapsed;
+
+      // AUTO LIVE: automatically hit tap/critical/flick/trace at exact 0ms PERFECT
+      if (autoLiveRun && delta <= 0) {
+        triggerLaneFlash(note.lane, note.critical, note.w || 1);
+        judgeSingleNoteHit(note, now, note.at);
+        continue;
+      }
 
       // Trace / Friction note auto-catches when finger/key is touching/sliding across its lane span!
       if (note.type === 'trace' && Math.abs(delta) <= timing.normalPerfect && isSpanPressed(note.lane, note.w)) {
@@ -3999,7 +4089,7 @@
   }
 
   function strike(lane) {
-    if (!running || paused) return;
+    if (!running || paused || autoLiveRun) return;
     const now = performance.now();
     const elapsed = (now - startedAt) - liveSettings.offset;
     let note = null;
@@ -4030,7 +4120,7 @@
   }
 
   function strike12k(centerLane, radiusLanes = 0.85, isFlickSwipe = false) {
-    if (!running || paused) return;
+    if (!running || paused || autoLiveRun) return;
     const now = performance.now();
     const elapsed = (now - startedAt) - liveSettings.offset;
     const hitMin = centerLane - radiusLanes;
@@ -4141,6 +4231,14 @@
     triggerWhiteFlash();
     show('rhythm');
   });
+  $('ss-ready-auto-btn')?.addEventListener('click', () => {
+    if (!isAutoAllowedForChart(songData.id, selectedDiff)) {
+      playSe('cancel');
+      return;
+    }
+    autoLiveEnabled = !autoLiveEnabled;
+    syncAutoLiveUi();
+  });
   $('ss-ready-settings-btn')?.addEventListener('click', openSettingsModal);
 
   // Top-right ≡ opens subtle Malody .mc & Audio utility modal
@@ -4250,6 +4348,7 @@
       saveBossState();
       stopRhythm();
       playCutscene('charts/YOUNITHM_UNLOCK.mp4', () => {
+        autoLiveEnabled = false;
         selectSong('younithm');
         primeLiveSongAudio();
         triggerWhiteFlash();
