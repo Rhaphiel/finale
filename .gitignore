@@ -4,6 +4,8 @@ __pycache__/
 *.apk
 *.apks
 *.aab
+*.ipa
+debug.log
 *.keystore
 *.jks
 /.idea/

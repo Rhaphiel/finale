@@ -1,6 +1,7 @@
 package community.rankfinale.game;
 
 import android.app.Activity;
+import android.content.res.AssetFileDescriptor;
 import android.graphics.Color;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -18,8 +19,11 @@ import android.webkit.WebViewClient;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URLConnection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 
 public final class MainActivity extends Activity {
     private static final String ASSET_HOST = "appassets.androidplatform.net";
@@ -33,6 +37,9 @@ public final class MainActivity extends Activity {
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         game = new WebView(this);
         game.setBackgroundColor(BACKGROUND);
+        game.setLongClickable(false);
+        game.setOnLongClickListener(v -> true);
+        game.setHapticFeedbackEnabled(false);
         WebSettings settings = game.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -40,14 +47,14 @@ public final class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setUseWideViewPort(true);
         settings.setSupportZoom(false);
-        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
         game.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return !isGameUrl(request.getUrl());
             }
 
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                return openBundledAsset(request.getUrl());
+                return openBundledAsset(request);
             }
         });
         setContentView(game);
@@ -63,7 +70,8 @@ public final class MainActivity extends Activity {
         return "https".equals(url.getScheme()) && ASSET_HOST.equals(url.getHost()) && url.getPort() == -1;
     }
 
-    private WebResourceResponse openBundledAsset(Uri url) {
+    private WebResourceResponse openBundledAsset(WebResourceRequest request) {
+        Uri url = request.getUrl();
         String path = url.getPath();
         if (!isGameUrl(url) || path == null || !path.startsWith("/") || path.indexOf('\\') >= 0) {
             return unavailable(403, "Forbidden");
@@ -77,9 +85,98 @@ public final class MainActivity extends Activity {
         try {
             String mime = getMime(name);
             String encoding = mime.startsWith("text/") || mime.equals("application/json") ? "UTF-8" : null;
-            return new WebResourceResponse(mime, encoding, getAssets().open(name));
+            String rangeHeader = null;
+            Map<String, String> reqHeaders = request.getRequestHeaders();
+            if (reqHeaders != null) {
+                for (Map.Entry<String, String> entry : reqHeaders.entrySet()) {
+                    if ("range".equalsIgnoreCase(entry.getKey())) {
+                        rangeHeader = entry.getValue();
+                        break;
+                    }
+                }
+            }
+            if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                try {
+                    AssetFileDescriptor afd = getAssets().openFd(name);
+                    long total = afd.getLength();
+                    String spec = rangeHeader.substring(6).split(",")[0].trim();
+                    int dash = spec.indexOf('-');
+                    long start;
+                    long end;
+                    if (dash == 0) {
+                        long suffix = Long.parseLong(spec.substring(1));
+                        start = Math.max(0, total - suffix);
+                        end = total - 1;
+                    } else if (dash > 0) {
+                        start = Long.parseLong(spec.substring(0, dash));
+                        end = (dash < spec.length() - 1)
+                            ? Math.min(total - 1, Long.parseLong(spec.substring(dash + 1)))
+                            : total - 1;
+                    } else {
+                        afd.close();
+                        return unavailable(416, "Range Not Satisfiable");
+                    }
+                    if (start < 0 || start > end || start >= total) {
+                        afd.close();
+                        return unavailable(416, "Range Not Satisfiable");
+                    }
+                    long length = end - start + 1;
+                    InputStream raw = afd.createInputStream();
+                    long skipped = 0;
+                    while (skipped < start) {
+                        long s = raw.skip(start - skipped);
+                        if (s <= 0) break;
+                        skipped += s;
+                    }
+                    Map<String, String> headers = new HashMap<>();
+                    headers.put("Accept-Ranges", "bytes");
+                    headers.put("Content-Range", "bytes " + start + "-" + end + "/" + total);
+                    headers.put("Content-Length", String.valueOf(length));
+                    return new WebResourceResponse(mime, encoding, 206, "Partial Content", headers,
+                        new BoundedInputStream(raw, length));
+                } catch (IOException | NumberFormatException ignored) {
+                    // Fall back to full stream when asset is compressed or range is malformed.
+                }
+            }
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Accept-Ranges", "bytes");
+            try {
+                AssetFileDescriptor afd = getAssets().openFd(name);
+                headers.put("Content-Length", String.valueOf(afd.getLength()));
+                return new WebResourceResponse(mime, encoding, 200, "OK", headers, afd.createInputStream());
+            } catch (IOException compressedAsset) {
+                return new WebResourceResponse(mime, encoding, 200, "OK", headers, getAssets().open(name));
+            }
         } catch (IOException e) {
             return unavailable(404, "Not Found");
+        }
+    }
+
+    private static final class BoundedInputStream extends InputStream {
+        private final InputStream delegate;
+        private long remaining;
+
+        BoundedInputStream(InputStream delegate, long length) {
+            this.delegate = delegate;
+            this.remaining = length;
+        }
+
+        @Override public int read() throws IOException {
+            if (remaining <= 0) return -1;
+            int b = delegate.read();
+            if (b >= 0) remaining--;
+            return b;
+        }
+
+        @Override public int read(byte[] b, int off, int len) throws IOException {
+            if (remaining <= 0) return -1;
+            int n = delegate.read(b, off, (int) Math.min(len, remaining));
+            if (n > 0) remaining -= n;
+            return n;
+        }
+
+        @Override public void close() throws IOException {
+            delegate.close();
         }
     }
 
@@ -88,9 +185,16 @@ public final class MainActivity extends Activity {
         if (name.endsWith(".css")) return "text/css";
         if (name.endsWith(".js") || name.endsWith(".mjs")) return "text/javascript";
         if (name.endsWith(".json")) return "application/json";
+        if (name.endsWith(".png")) return "image/png";
+        if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
         if (name.endsWith(".webp")) return "image/webp";
         if (name.endsWith(".svg")) return "image/svg+xml";
         if (name.endsWith(".woff2")) return "font/woff2";
+        if (name.endsWith(".otf")) return "font/otf";
+        if (name.endsWith(".ttf")) return "font/ttf";
+        if (name.endsWith(".mp3")) return "audio/mpeg";
+        if (name.endsWith(".ogg")) return "audio/ogg";
+        if (name.endsWith(".mp4")) return "video/mp4";
         String mime = URLConnection.guessContentTypeFromName(name);
         return mime != null ? mime : "application/octet-stream";
     }

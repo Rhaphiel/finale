@@ -1,0 +1,121 @@
+import AVFoundation
+import UIKit
+import WebKit
+
+final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+    private var server: LocalAssetServer?
+    private var webView: WKWebView!
+
+    override var prefersStatusBarHidden: Bool { true }
+    override var prefersHomeIndicatorAutoHidden: Bool { true }
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
+    override var shouldAutorotate: Bool { true }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor(red: 20 / 255.0, green: 24 / 255.0, blue: 43 / 255.0, alpha: 1.0)
+        configureAudioSession()
+        UIApplication.shared.isIdleTimerDisabled = true
+
+        guard let assetsURL = Bundle.main.resourceURL?.appendingPathComponent("assets", isDirectory: true) else {
+            return
+        }
+        let assetServer = LocalAssetServer(rootURL: assetsURL)
+        _ = assetServer.start()
+        self.server = assetServer
+
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.websiteDataStore = .default()
+        config.defaultWebpagePreferences.allowsContentJavaScript = true
+
+        // Disable iOS pinch/double-tap zoom & long-press callout while preserving <input> editing
+        let iosGuardJS = """
+        (function() {
+          document.addEventListener('gesturestart', function(e) { e.preventDefault(); }, { passive: false });
+          document.addEventListener('gesturechange', function(e) { e.preventDefault(); }, { passive: false });
+          document.addEventListener('gestureend', function(e) { e.preventDefault(); }, { passive: false });
+          document.documentElement.style.webkitTouchCallout = 'none';
+        })();
+        """
+        config.userContentController.addUserScript(
+            WKUserScript(source: iosGuardJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
+
+        let wv = WKWebView(frame: view.bounds, configuration: config)
+        wv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        wv.navigationDelegate = self
+        wv.uiDelegate = self
+        wv.isOpaque = false
+        wv.backgroundColor = view.backgroundColor
+        wv.scrollView.backgroundColor = view.backgroundColor
+        wv.scrollView.bounces = false
+        wv.scrollView.isScrollEnabled = false
+        wv.scrollView.showsVerticalScrollIndicator = false
+        wv.scrollView.showsHorizontalScrollIndicator = false
+        wv.scrollView.contentInsetAdjustmentBehavior = .never
+        wv.allowsBackForwardNavigationGestures = false
+        wv.allowsLinkPreview = false
+        view.addSubview(wv)
+        self.webView = wv
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleWillEnterForeground),
+            name: UIApplication.willEnterForegroundNotification,
+            object: nil
+        )
+
+        wv.load(URLRequest(url: assetServer.entryURL))
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        setNeedsStatusBarAppearanceUpdate()
+        setNeedsUpdateOfHomeIndicatorAutoHidden()
+        setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        server?.stop()
+    }
+
+    @objc private func handleWillEnterForeground() {
+        configureAudioSession()
+        _ = server?.start()
+    }
+
+    private func configureAudioSession() {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: [])
+            try session.setActive(true)
+        } catch {
+            // Continue with default audio session if activation fails.
+        }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == "about" || scheme == "blob" || scheme == "data" {
+            decisionHandler(.allow)
+            return
+        }
+        if scheme == "http", url.host == "127.0.0.1" {
+            decisionHandler(.allow)
+            return
+        }
+        decisionHandler(.cancel)
+    }
+}

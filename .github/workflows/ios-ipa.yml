@@ -1,0 +1,29 @@
+name: iOS / iPadOS IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Check out the game
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Normalize shell script line endings
+        run: tr -d '\r' < ios/build_ipa.sh > ios/build_ipa.sh.tmp && mv ios/build_ipa.sh.tmp ios/build_ipa.sh && chmod +x ios/build_ipa.sh
+      - name: Build and verify unsigned iOS/iPadOS IPA
+        run: bash ios/build_ipa.sh
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rank-finale-ipad-ipa
+          path: build/rank-finale-unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0

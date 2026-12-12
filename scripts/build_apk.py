@@ -2,8 +2,10 @@
 """Build and verify the offline preview APK using the Android SDK and JDK 17."""
 
 import argparse
+import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -57,10 +59,53 @@ def ensure_debug_key(keytool, keystore, staging):
         pass  # A concurrent build finished creating the same checkout's key first.
 
 
+def sync_quiz_bank(assets):
+    """Sync editable D:\\finale\\题库.txt into app/src/main/assets/quiz_bank.js when present.
+
+    Supported format per line:
+      （提示）发言者 | 言论内容 | 干扰选项1 干扰选项2 干扰选项3
+    """
+    src = PROJECT.parent / "题库.txt"
+    if not src.is_file():
+        return
+    entries = []
+    for raw in src.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) < 2 or not parts[0] or not parts[1]:
+            continue
+        col1, quote = parts[0], parts[1]
+        m = re.match(r"^[（(]([^）)]+)[）)]\s*(.+)$", col1)
+        prompt = m.group(1).strip() if m else ""
+        speaker = m.group(2).strip() if m else col1
+        if quote.startswith("-"):
+            quote = re.sub(r"\s+-(?=\S)", "\n-", quote)
+        item = {"speaker": speaker, "line": quote}
+        if prompt:
+            item["prompt"] = prompt
+        if len(parts) >= 3 and parts[2]:
+            distractors = [d for d in parts[2].split() if d and d != speaker]
+            if distractors:
+                item["distractors"] = distractors
+        entries.append(item)
+    if not entries:
+        return
+    out = assets / "quiz_bank.js"
+    body = ",\n".join("  " + json.dumps(e, ensure_ascii=False) for e in entries)
+    out.write_text(
+        "// 自动同步自 D:\\finale\\题库.txt\nwindow.QUIZ_BANK = [\n" + body + "\n];\n",
+        encoding="utf-8",
+    )
+    print(f"Synced {len(entries)} quiz entries from {src} -> {out}")
+
+
 def build(sdk, jdk, output):
     assets = SOURCE / "assets"
     if not (assets / "index.html").is_file():
         raise FileNotFoundError("Missing game entry point app/src/main/assets/index.html.")
+    sync_quiz_bank(assets)
     tools = sdk / "build-tools" / BUILD_TOOLS
     platform = sdk / "platforms" / PLATFORM / "android.jar"
     aapt = cmd_executable(tools, "aapt2")
@@ -99,9 +144,11 @@ def build(sdk, jdk, output):
             for chunk in sorted(dex.glob("classes*.dex")):
                 apk.write(chunk, chunk.name, compress_type=ZIP_STORED)
             # APK asset names must use forward slashes even when the SDK runs on Windows.
+            no_compress = {".mp4", ".mp3", ".ogg", ".wav", ".png", ".jpg", ".jpeg", ".webp"}
             for asset in sorted(assets.rglob("*")):
                 if asset.is_file():
-                    apk.write(asset, f"assets/{asset.relative_to(assets).as_posix()}")
+                    ctype = ZIP_STORED if asset.suffix.lower() in no_compress else ZIP_DEFLATED
+                    apk.write(asset, f"assets/{asset.relative_to(assets).as_posix()}", compress_type=ctype)
             if not {"classes.dex", "assets/index.html", "AndroidManifest.xml"} <= set(apk.namelist()):
                 raise ValueError("The APK is missing its manifest, native shell or game entry point.")
 

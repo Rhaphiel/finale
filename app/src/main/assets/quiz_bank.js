@@ -1,0 +1,27 @@
+// 自动同步自 D:\finale\题库.txt
+window.QUIZ_BANK = [
+  {"speaker": "塩", "line": "哎我去我怎么撤回不了群主消息", "distractors": ["无宇", "pjoxy600", "七海"]},
+  {"speaker": "Amia(bot)", "line": "有人帮忙录...是什么感觉", "distractors": ["淼", "水瓶", "乳糖酸"]},
+  {"speaker": "X1Y4n", "line": "进群每天都能看b。", "distractors": ["橘九", "真枣", "YanG"]},
+  {"speaker": "Lament", "line": "锅锅锅锅锅锅锅锅锅锅锅锅锅锅锅锅锅锅锅", "distractors": ["996", "曲", "雨宫优子"]},
+  {"speaker": "真枣", "line": "看到橘⑨就紧张到失禁了..还怎么打歌", "distractors": ["佑", "BlackRose", "萨萨几"]},
+  {"speaker": "萨萨几", "line": "-为什么你们的b里都有特大\n-因为特大在b里确实会爽", "prompt": "回答的人是谁", "distractors": ["暹罗猫", "Annyan", "塩"]},
+  {"speaker": "1221", "line": "p一串扣起来很舒服", "distractors": ["BlooDNYAA", "七海", "那由多"]},
+  {"speaker": "996", "line": "我一天音游时长不少于14小时", "distractors": ["绘名吃松饼", "旷野江清", "锅包肉"]},
+  {"speaker": "pjoxy600", "line": "-烤森只能存九管还是十管来着\n-新的活动一开直接全部射出去", "prompt": "回答的人是谁", "distractors": ["映余生", "淼", "七海"]},
+  {"speaker": "水瓶", "line": "我建议你最好把方向摆正", "prompt": "谁第一次说这句话", "distractors": ["塩", "BlooDNYAA", "CSCP0000"]},
+  {"speaker": "水瓶", "line": "我明明是该松的时候松，该紧的时候紧", "distractors": ["淼", "橘九", "方便面"]},
+  {"speaker": "宁宁可爱捏", "line": "等我下班回来看一下", "distractors": ["若飞", "996", "瑶光猫"]},
+  {"speaker": "曲", "line": "我要把你们都c了！！！", "distractors": ["Lament", "1221", "无宇"]},
+  {"speaker": "塩", "line": "我现在能拍我的果照", "distractors": ["水森", "茜特菈莉", "朝晖夕阳"]},
+  {"speaker": "橘九", "line": "不要玩烤了喵，来玩我喵", "distractors": ["淼", "七海", "aaa"]},
+  {"speaker": "H12838", "line": "好粗好大🥵🥵", "distractors": ["洗衣机", "无宇", "佑"]},
+  {"speaker": "水瓶", "line": "发 947 的踢了", "distractors": ["白雨", "流星雨", "BlooDNYAA"]},
+  {"speaker": "996", "line": "我吓得没手感", "distractors": ["无宇", "七海", "晚晴梦叶"]},
+  {"speaker": "uu", "line": "我现在这个实力不配待在 pjsk，我没有卖弱。", "distractors": ["萨萨几", "潦夜", "绘名吃松饼"]},
+  {"speaker": "曲", "line": "只有我是清纯男高", "distractors": ["轮椅漂移冠军", "烛隐星渐", "甲烷"]},
+  {"speaker": "水瓶", "line": "发腿有点不太好，可以先发给我审核一下", "distractors": ["CSCP0000", "真枣", "塩"]},
+  {"speaker": "996", "line": "哦哦哦我是男的茶思你😍😍", "distractors": ["ket", "xlxt294", "七海"]},
+  {"speaker": "塩", "line": "群主不在我就是皇帝", "prompt": "谁最爱说这句话", "distractors": ["七海", "水瓶", "BlooDNYAA"]},
+  {"speaker": "潦夜", "line": "把你们全侧了", "distractors": ["曲", "七海", "淼"]}
+];

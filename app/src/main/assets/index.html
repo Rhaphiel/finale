@@ -2,127 +2,1112 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#171221">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="排位群终章">
+  <link rel="apple-touch-icon" href="charts/you_and_aizu_cover.png">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#67f0d6">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'">
   <title>排位群终章</title>
-  <link rel="stylesheet" href="ui.css">
-  <script defer src="app.js"></script>
+  <link rel="stylesheet" href="ui.css?v=28">
+  <script defer src="quiz_bank.js?v=28"></script>
+  <script defer src="charts/you_and_aizu.js?v=28"></script>
+  <script defer src="charts/younithm.js?v=28"></script>
+  <script defer src="app.js?v=28"></script>
 </head>
 <body>
   <main id="game" aria-label="排位群终章">
-    <section class="screen home" data-screen="home" aria-labelledby="game-title">
-      <header class="home-top">
-        <div class="wordmark">
-          <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <span>pjsk 国服排位交流小窝</span>
-        </div>
-        <button type="button" class="glass compact" data-go="arcade"><span class="fourdots" aria-hidden="true"></span>小游戏</button>
-      </header>
-      <div class="hero">
-        <div class="hero-intro">
-          <p class="eyebrow"><span></span>第五次群活动</p>
-          <h1 id="game-title">排位群<span>终章</span></h1>
-          <p class="hero-sub">从十几个人到四百多人，<br>我们在排位里相遇。</p>
-          <button type="button" class="primary start" data-go="story"><span id="home-resume">开始阅读</span><span aria-hidden="true" class="arrow">↗</span></button>
-        </div>
+    <!-- 0. TITLE / START SCREEN (1:1 PJSK CN TITLE FROM register.MP4 t_150s & t_175s!) -->
+    <section class="screen titlescreen" id="title-screen" data-screen="title" aria-labelledby="title-heading">
+      <div class="cg-backdrop title-cg-backdrop" aria-hidden="true"></div>
+      <img class="cg-art title-cg-art" src="pjsk/bg/bg_home_finale.jpg" alt="" aria-hidden="true">
+      <div class="title-prism-fx" aria-hidden="true">
+        <i class="tp tp-1"></i>
+        <i class="tp tp-2"></i>
+        <i class="tp tp-3"></i>
+        <i class="tp tp-4"></i>
       </div>
-      <footer class="home-foot"><span class="version">玩法雏形</span><span class="sound-label">建议横屏游玩</span></footer>
+      <div class="title-tap-surface" id="title-tap-surface" role="button" tabindex="0" aria-label="点击开始游戏"></div>
+
+      <header class="title-top">
+        <div class="title-meta-left">
+          <span class="title-copy">pjsk 国服排位交流小窝 · 500 DAYS MEMORIAL</span>
+          <span class="title-ver" id="title-ver-line">v5.0.0 (500th Day · Finale)</span>
+        </div>
+        <div class="title-top-right">
+          <button type="button" class="pjsk-white-circle" id="title-menu-btn" data-se="decide" aria-label="标题菜单">
+            <span class="hamburger-dark" aria-hidden="true"><i></i><i></i><i></i></span>
+          </button>
+        </div>
+      </header>
+
+      <footer class="title-bottom">
+        <h1 id="title-heading" class="sr-only">排位群终章</h1>
+        <div class="title-tap-prompt" aria-hidden="true">TAP TO START</div>
+        <p class="title-legal">pjsk 国服排位交流小窝 · 第五次纪念活动「排位群终章」 · 2027.01.15</p>
+      </footer>
     </section>
 
-    <section class="screen story" id="story-stage" data-screen="story" aria-labelledby="story-chapter" hidden>
-      <header class="screen-bar story-bar">
-        <button type="button" class="glass back" data-go="home"><span aria-hidden="true">‹</span>首页</button>
-        <div class="story-heading"><p id="story-location">排位交流小窝</p><h1 id="story-chapter">初次连线</h1></div>
-        <div class="story-tools">
-          <button type="button" id="story-history" class="glass compact">记录</button>
-          <button type="button" id="story-auto" class="glass compact" aria-pressed="false">自动</button>
+    <!-- 0.5. FIRST-LAUNCH NAME REGISTRATION SCREEN (1:1 MATCH TO USER REFERENCE IMAGE!) -->
+    <section class="screen registerscreen" id="register-screen" data-screen="register" aria-labelledby="register-prompt" hidden>
+      <div class="register-bg" aria-hidden="true">
+        <div class="reg-tri reg-t1"></div>
+        <div class="reg-tri reg-t2"></div>
+        <div class="reg-tri reg-t3"></div>
+        <div class="reg-tri reg-t4"></div>
+        <div class="reg-tri reg-t5"></div>
+        <div class="reg-tri reg-t6"></div>
+        <div class="reg-figure-ghost">
+          <div class="reg-ghost-head"></div>
+          <div class="reg-ghost-body"></div>
+        </div>
+      </div>
+      <div class="register-blur-veil" aria-hidden="true"></div>
+
+      <div class="register-modal-card" role="dialog" aria-modal="true" aria-labelledby="register-prompt">
+        <h1 class="register-prompt" id="register-prompt">名字最多可输入10个字符。</h1>
+        <label class="register-input-wrap" for="register-name-input">
+          <input
+            type="text"
+            id="register-name-input"
+            class="register-name-input"
+            maxlength="10"
+            value="「排位群」的群友"
+            placeholder="「排位群」的群友"
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <span class="register-pencil-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25Zm17.71-10.21a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg>
+          </span>
+        </label>
+        <button type="button" id="register-confirm-btn" class="pjsk-mint-pill register-confirm-btn" data-se="decide">确定</button>
+      </div>
+    </section>
+
+    <!-- 1. HOME LOBBY (PJSK 3.0+ CN STYLE) -->
+    <section class="screen home" data-screen="home" aria-labelledby="game-title" hidden>
+      <div class="cg-backdrop home-cg-backdrop" aria-hidden="true"></div>
+      <img class="cg-art home-cg-art" src="pjsk/bg/bg_home_finale.jpg" alt="" aria-hidden="true">
+      <header class="pjsk-home-top">
+        <div class="pjsk-profile-bar" id="home-profile-bar">
+          <div class="profile-rank-box">
+            <span class="rank-lbl">等级</span>
+            <strong class="rank-num">500</strong>
+          </div>
+          <div class="profile-info">
+            <div class="profile-name-row">
+              <strong id="game-title">排位群终章</strong>
+              <span class="profile-sub" id="home-player-sub">「排位群」的群友</span>
+            </div>
+            <div class="profile-exp-track" aria-hidden="true"><i style="width: 100%"></i></div>
+          </div>
+        </div>
+
+        <div class="pjsk-home-topright">
+          <div class="pjsk-stat-chip">
+            <img src="pjsk/ui/icon_live_rankmatch_dbl.png" alt="" aria-hidden="true">
+            <span>2027.01.15</span>
+          </div>
+          <button type="button" class="pjsk-stat-chip clickable audio-toggle" data-audio-toggle aria-pressed="true" title="开关背景音乐与音效">
+            <span class="audio-dot" aria-hidden="true"></span>
+            <span data-audio-label>音效开</span>
+          </button>
+          <button type="button" class="pjsk-white-circle" id="home-arcade-menu" data-go="arcade" data-se="decide" aria-label="小游戏大厅" title="小游戏大厅" hidden>
+            <span class="hamburger-dark" aria-hidden="true"><i></i><i></i><i></i></span>
+          </button>
         </div>
       </header>
-      <div class="story-bottom">
-        <div id="story-choices" class="choices" hidden></div>
-        <div class="dialogue" id="story-dialogue">
-          <div class="dialogue-meta"><span id="story-speaker">旁白</span><span id="story-progress"></span></div>
-          <p id="story-text" aria-live="polite"></p>
-          <div class="dialogue-controls">
-            <button type="button" id="story-prev" class="quiet" aria-label="上一句"><span aria-hidden="true">‹</span> 上一句</button>
-            <button type="button" id="story-next" class="primary next">下一句 <span aria-hidden="true">›</span></button>
+
+      <div class="pjsk-home-bottom">
+        <button type="button" class="pjsk-event-banner" data-go="storyselect" data-se="title">
+          <span class="event-tag">5TH EVENT · 500 DAYS</span>
+          <strong>排位群终章</strong>
+          <small>从十几个人到四百多人，我们在排位里相遇。</small>
+        </button>
+
+        <nav class="pjsk-home-dock" aria-label="主导航">
+          <button type="button" class="dock-btn" id="home-quiz-btn" data-go="quiz" data-se="decide" hidden>
+            <img class="dock-icon" src="pjsk/ui/icon_chat_wh.png" alt="" aria-hidden="true">
+            <span class="dock-cn">群友语录</span>
+            <span class="dock-en">QUIZ</span>
+          </button>
+          <button type="button" class="dock-btn dock-story" id="home-story-btn" data-go="storyselect" data-se="title">
+            <img class="dock-story-img" src="pjsk/ui/btn_home_story.png" alt="" aria-hidden="true">
+            <span class="dock-story-badge" id="home-resume">开始阅读</span>
+          </button>
+          <button type="button" class="dock-live-btn" id="home-live-btn" data-go="arcade" data-se="decide" hidden>
+            <img class="dock-live-img" src="pjsk/ui/btn_home_live.png" alt="" aria-hidden="true">
+            <span class="dock-live-sub">歌曲演奏 / 小游戏</span>
+          </button>
+        </nav>
+      </div>
+    </section>
+
+    <!-- 1.5. STORY EPISODE SELECT (1:1 PJSK CN EVENT STORY LIST FROM story.MP4 t_008s!) -->
+    <section class="screen storyselect" id="storyselect-screen" data-screen="storyselect" aria-labelledby="storyselect-heading" hidden>
+      <div class="cg-backdrop storyselect-bg-blur" aria-hidden="true"></div>
+      <img class="cg-art storyselect-bg-art" src="pjsk/bg/bg_home_finale.jpg" alt="" aria-hidden="true">
+      <div class="storyselect-scrim" aria-hidden="true"></div>
+
+      <header class="storyselect-top">
+        <div class="ss-top-left">
+          <button type="button" class="pjsk-white-circle" data-go="home" data-se="cancel" aria-label="返回主界面">
+            <span class="back-arrow-dark" aria-hidden="true">↩</span>
+          </button>
+        </div>
+
+        <div class="storyselect-top-right">
+          <div class="storyselect-progress-pill" id="storyselect-progress-pill">
+            <span id="storyselect-progress-text">阅读完第1话即可解锁「歌曲演奏」与「群友语录」</span>
+          </div>
+          <div class="pjsk-stat-chip storyselect-player-chip">
+            <span id="story-player-label">「排位群」的群友</span>
+          </div>
+          <button type="button" class="pjsk-stat-chip clickable audio-toggle" data-audio-toggle aria-pressed="true" title="开关背景音乐与音效">
+            <span class="audio-dot" aria-hidden="true"></span>
+            <span data-audio-label>音效开</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="storyselect-body">
+        <!-- Left Event Logo + Activity Song Pill (matches t_008s bottom-left) -->
+        <div class="storyselect-left">
+          <div class="storyselect-logo-block">
+            <span class="storyselect-event-tag">5TH EVENT · 500 DAYS</span>
+            <h1 class="storyselect-logo-title" id="storyselect-heading">排位群终章</h1>
+            <p class="storyselect-logo-sub">The "Endless" Finale</p>
+          </div>
+          <div class="storyselect-left-actions">
+            <button type="button" class="storyselect-song-pill" id="story-song-shortcut" data-se="decide">
+              <svg class="song-pill-lock" id="story-song-lock" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 1 1 4 0v2h-4V7Z"/></svg>
+              <span>「世界」活动歌曲</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right Frosted Translucent Episode List Panel (exact match to t_008s!) -->
+        <div class="storyselect-right">
+          <div class="storyselect-tabs" role="tablist" aria-label="剧情分类">
+            <button type="button" class="storyselect-tab is-active" id="story-tab-episodes" role="tab" aria-selected="true" data-se="decide">活动剧情</button>
+            <button type="button" class="storyselect-tab" id="story-tab-info" role="tab" aria-selected="false" data-se="decide">活动说明</button>
+          </div>
+
+          <div class="storyselect-panel" id="story-panel-episodes">
+            <div class="ep-list" id="ep-list">
+              <!-- Episode 1 -->
+              <div class="ep-row">
+                <button type="button" class="ep-card" id="ep-card-1" data-ep="1" data-se="decide">
+                  <div class="ep-card-meta">
+                    <strong class="ep-num">第1话</strong>
+                    <span class="ep-title">真白なセカイ</span>
+                  </div>
+                  <div class="ep-thumb ep-thumb-purewhite" aria-hidden="true">
+                    <div class="ep-thumb-prisms"></div>
+                    <div class="ep-thumb-silhouette"></div>
+                    <span class="ep-badge-unread" id="ep1-badge-unread">!</span>
+                    <span class="ep-badge-read" id="ep1-badge-read" hidden>已读</span>
+                    <span class="ep-badge-skip" id="ep1-badge-skip" hidden>SKIP</span>
+                  </div>
+                </button>
+                <button type="button" class="ep-info-btn" id="ep1-info-btn" data-se="dialog" aria-label="第1话详情">i</button>
+              </div>
+
+              <!-- Episode 2 (Unlocked when ADIEU >= 970,000) -->
+              <div class="ep-row">
+                <button type="button" class="ep-card is-locked" id="ep-card-2" data-ep="2" data-se="cancel">
+                  <div class="ep-card-meta">
+                    <strong class="ep-num">第2话</strong>
+                    <span class="ep-title" id="ep2-subtitle">解锁条件：ADIEU 分数 ≥ 970,000</span>
+                  </div>
+                  <div class="ep-thumb ep-thumb-locked" id="ep2-thumb" aria-hidden="true">
+                    <svg class="ep-lock-icon" id="ep2-lock-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 1 1 4 0v2h-4V7Z"/></svg>
+                  </div>
+                </button>
+                <button type="button" class="ep-info-btn is-muted" id="ep2-info-btn" data-se="dialog" aria-label="第2话详情">i</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="storyselect-panel storyselect-info-panel" id="story-panel-info" hidden>
+            <div class="story-info-card">
+              <h2>「排位群终章」500天纪念企划</h2>
+              <p>从十几个人到四百多人，pjsk 国服排位交流小窝在建群第 500 天迎来了第五次、也是最后一次大型活动。</p>
+              <p>当前已实装 <strong>第1话「真白なセカイ」</strong>（含三条对话分支），后续章节将陆续更新。</p>
+              <div class="story-info-stats">
+                <div class="si-stat">
+                  <span>第1话状态</span>
+                  <strong id="info-ep1-status">未读</strong>
+                </div>
+                <div class="si-stat">
+                  <span>已探索分支</span>
+                  <strong id="info-ep1-branches">0 / 3</strong>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
+
+      <div class="storyselect-toast" id="storyselect-toast" hidden></div>
     </section>
 
-    <section class="screen arcade" data-screen="arcade" aria-labelledby="arcade-title" hidden>
-      <header class="screen-bar">
-        <button type="button" class="glass back" data-go="home"><span aria-hidden="true">‹</span>首页</button>
-        <div class="view-title"><h1 id="arcade-title">小游戏</h1></div>
-      </header>
-      <div class="arcade-grid">
-        <button type="button" class="game-card quiz-card" data-go="quiz">
-          <span class="card-art quiz-art" aria-hidden="true"><i></i><b>“</b><i></i></span>
-          <span class="card-copy"><strong>这是谁说的？</strong><small>读一句，认出发言者</small></span>
-          <span class="card-arrow" aria-hidden="true">↗</span>
+    <!-- 2. STORY READER (1:1 CN SERVER ADV FROM story.MP4 f_02..f_10 & t_074s!) -->
+    <section class="screen story" id="story-stage" data-screen="story" data-scene="purewhite" aria-labelledby="story-chapter" hidden>
+      <!-- Pure White SEKAI ambient prism & observer silhouette layer -->
+      <div class="purewhite-stage" id="purewhite-stage" aria-hidden="true">
+        <div class="pw-prism pw-p1"></div>
+        <div class="pw-prism pw-p2"></div>
+        <div class="pw-prism pw-p3"></div>
+        <div class="pw-prism pw-p4"></div>
+        <div class="pw-prism pw-p5"></div>
+        <div class="pw-figure" id="story-figure" data-state="none">
+          <div class="pw-figure-halo"></div>
+          <div class="pw-figure-head"></div>
+          <div class="pw-figure-body"></div>
+        </div>
+      </div>
+
+      <div class="story-tap-area" id="story-tap-area" aria-hidden="true"></div>
+
+      <!-- 1:1 Centered Translucent Dark Location Telop (exact match to story.MP4 f_02 & f_10!) -->
+      <div class="story-center-telop" id="story-telop" aria-live="polite">
+        <span id="story-location">真白なセカイ</span>
+      </div>
+      <h1 id="story-chapter" class="sr-only">第1话 真白なセカイ</h1>
+
+      <!-- Single Top-Right White Circular "..." Button (exact match to story.MP4 f_04 closed state) -->
+      <button type="button" id="story-menu-open" class="story-dots-btn" aria-label="剧情菜单" aria-expanded="false" data-se="decide">
+        <span class="three-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      </button>
+
+      <!-- Exact Right-Side Translucent Story Drawer (from story.MP4 f_02..f_07!) -->
+      <aside class="story-drawer" id="story-drawer" hidden aria-label="剧情菜单">
+        <button type="button" id="story-menu-close" class="drawer-close-x" aria-label="关闭菜单" data-se="cancel">✕</button>
+        <button type="button" class="drawer-btn muted-btn" data-go="storyselect" data-se="cancel">
+          <span class="d-ico">↩</span><span>剧情一览</span>
         </button>
-        <button type="button" class="game-card rhythm-card" data-go="rhythm">
-          <span class="card-art rhythm-art" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <span class="card-copy"><strong>四键节奏练习</strong><small>踩着拍子击中音符</small></span>
-          <span class="card-arrow" aria-hidden="true">↗</span>
+        <div class="drawer-sep" aria-hidden="true"></div>
+        <button type="button" id="story-auto" class="drawer-btn" aria-pressed="false" data-se="decide">
+          <span class="d-ico">▶</span><span data-action-label>AUTO</span>
+        </button>
+        <button type="button" id="story-skip" class="drawer-btn" data-se="decide">
+          <span class="d-ico">⏭</span><span>跳过</span>
+        </button>
+        <button type="button" id="story-fast" class="drawer-btn" aria-pressed="false" data-se="decide">
+          <span class="d-ico d-ico-ff">▶▶</span><span data-action-label>快进</span>
+        </button>
+        <button type="button" id="story-prev" class="drawer-btn" data-se="cancel">
+          <span class="d-ico">⏮</span><span>上一句</span>
+        </button>
+        <div class="drawer-grid-2">
+          <button type="button" id="story-hide" class="drawer-tile" aria-pressed="false" data-se="decide">
+            <img src="pjsk/ui/icon_hide_h40_wh.png" alt="" aria-hidden="true">
+            <span>隐藏</span>
+          </button>
+          <button type="button" id="story-history" class="drawer-tile" data-se="dialog">
+            <img src="pjsk/ui/icon_log_h38_wh.png" alt="" aria-hidden="true">
+            <span>记录</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Centered Vertical Story Choice Stack -->
+      <div id="story-choices" class="choices" hidden></div>
+
+      <!-- Bottom Pure Gradient Scrim ADV Dialogue (NO rounded box — exact match to story.MP4!) -->
+      <div class="story-bottom">
+        <div class="adv-scrim" id="story-dialogue">
+          <div class="adv-content">
+            <div class="adv-name-row">
+              <span id="story-speaker">群友</span>
+              <span id="story-progress">01 / 10</span>
+            </div>
+            <div class="adv-thin-line" aria-hidden="true"></div>
+            <p id="story-text" aria-live="polite"></p>
+          </div>
+          <div class="adv-right-status">
+            <button type="button" id="story-next" class="adv-note-btn" aria-label="下一句" data-se="decide">
+              <span data-action-label class="sr-only">下一句</span>
+              <img class="adv-note-icon" src="pjsk/ui/icon_note_s.png" alt="" aria-hidden="true">
+            </button>
+            <span class="adv-mode-pill" id="story-mode-pill" hidden>▶ AUTO</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="story-restore-hint" id="story-restore-hint" hidden>轻触屏幕任意位置恢复界面</div>
+    </section>
+
+    <!-- 3. ARCADE / LIVE MODE SELECT (PJSK 3.0+ FLOATING WHITE CIRCLE BACK + OFFICIAL CARDS) -->
+    <section class="screen arcade" data-screen="arcade" aria-labelledby="arcade-title" hidden>
+      <div class="pjsk-prism-layer" aria-hidden="true"></div>
+      <header class="pjsk-float-top">
+        <div class="float-left">
+          <button type="button" class="pjsk-white-circle" data-go="home" data-se="cancel" aria-label="返回主界面">
+            <span class="back-arrow-dark" aria-hidden="true">↩</span>
+          </button>
+          <div class="pjsk-title-pill"><h1 id="arcade-title">LIVE · 小游戏</h1></div>
+        </div>
+        <div class="float-right">
+          <button type="button" class="pjsk-stat-chip clickable audio-toggle" data-audio-toggle aria-pressed="true">
+            <span class="audio-dot" aria-hidden="true"></span>
+            <span data-audio-label>音效开</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="live-select-grid">
+        <button type="button" class="pjsk-mode-card solo-card" data-go="songselect" data-se="decide">
+          <img class="mode-card-bg" src="pjsk/ui/btn_live_free.png" alt="" aria-hidden="true">
+          <span class="mode-card-label">
+            <strong>歌曲演奏</strong>
+            <small>LIVE · 选曲与演出模式</small>
+          </span>
+        </button>
+
+        <button type="button" class="pjsk-mode-card multi-card" data-go="quiz" data-se="decide">
+          <img class="mode-card-bg" src="pjsk/ui/btn_live_multi.png" alt="" aria-hidden="true">
+          <span class="mode-card-label">
+            <strong>这是谁说的？</strong>
+            <small>群友言论全集 · 每轮随机 10 题</small>
+          </span>
         </button>
       </div>
     </section>
 
+    <!-- 4. QUIZ SCREEN (PJSK 3.0+ CLEAN WHITE PANEL + PASTEL MINT BUTTONS) -->
     <section class="screen quiz" data-screen="quiz" aria-labelledby="quiz-title" hidden>
-      <header class="screen-bar">
-        <button type="button" class="glass back" data-go="arcade"><span aria-hidden="true">‹</span>小游戏</button>
-        <div class="view-title"><h1 id="quiz-title">这是谁说的？</h1><p>虚构示例题</p></div>
-        <span class="counter" id="quiz-progress"></span>
+      <div class="pjsk-prism-layer" aria-hidden="true"></div>
+      <header class="pjsk-float-top">
+        <div class="float-left">
+          <button type="button" class="pjsk-white-circle" data-go="arcade" data-se="cancel" aria-label="返回小游戏">
+            <span class="back-arrow-dark" aria-hidden="true">↩</span>
+          </button>
+          <div class="pjsk-title-pill">
+            <h1 id="quiz-title">这是谁说的？</h1>
+            <span id="quiz-subtitle">群友言论全集 · 每轮随机 10 题</span>
+          </div>
+        </div>
+        <div class="float-right">
+          <span class="pjsk-counter" id="quiz-progress">1 / 10</span>
+        </div>
       </header>
+
       <div class="quiz-panel">
-        <blockquote id="quiz-quote"></blockquote>
+        <div class="quiz-quote-card">
+          <span class="quote-badge" id="quiz-badge">群友发言</span>
+          <blockquote id="quiz-quote"></blockquote>
+        </div>
         <div class="quiz-options" id="quiz-options"></div>
         <div class="quiz-foot">
           <p id="quiz-feedback" aria-live="polite"></p>
-          <button type="button" id="quiz-next" class="primary" hidden>下一题 <span aria-hidden="true">›</span></button>
-          <button type="button" id="quiz-restart" class="primary" hidden>再玩一次</button>
+          <div class="quiz-foot-actions">
+            <button type="button" id="quiz-next" class="pjsk-mint-pill" hidden data-se="decide">
+              <span data-action-label>下一题</span>
+            </button>
+            <button type="button" id="quiz-restart" class="pjsk-mint-pill" hidden data-se="decide">
+              <span>再玩一次</span>
+            </button>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="screen rhythm" data-screen="rhythm" aria-labelledby="rhythm-title" hidden>
-      <header class="screen-bar">
-        <button type="button" class="glass back" data-go="arcade"><span aria-hidden="true">‹</span>小游戏</button>
-        <div class="view-title"><h1 id="rhythm-title">四键节奏练习</h1><p>原创示例谱面</p></div>
+    <!-- 4.5. SONG SELECT & READY SCREEN (1:1 IMAGE 6 -> IMAGE 7) -->
+    <section class="screen songselect" data-screen="songselect" data-ss-mode="select" aria-labelledby="songselect-title" hidden>
+      <h1 id="songselect-title" class="sr-only">选曲界面</h1>
+      <header class="ss-topbar">
+        <div class="ss-top-left">
+          <button type="button" class="pjsk-white-circle" id="ss-back-btn" data-se="cancel" aria-label="返回">
+            <span class="back-arrow-dark" aria-hidden="true">↩</span>
+          </button>
+        </div>
+        <div class="ss-top-right"></div>
+        <input type="file" id="ss-mc-file" accept=".mc,.json" hidden>
+        <input type="file" id="ss-audio-file" accept="audio/*,.mp3,.ogg,.wav" hidden>
       </header>
-      <div class="rhythm-body">
-        <div class="rhythm-board" aria-label="四条轨道">
-          <div class="rhythm-notes" id="rhythm-notes" aria-hidden="true">
-            <div class="note-lane" id="rhythm-lane-0"></div>
-            <div class="note-lane" id="rhythm-lane-1"></div>
-            <div class="note-lane" id="rhythm-lane-2"></div>
-            <div class="note-lane" id="rhythm-lane-3"></div>
+
+      <div class="ss-body">
+        <!-- Center-Left: 3-Column Song Jacket Grid (shown in select mode) -->
+        <div class="ss-grid-wrap" id="ss-grid-wrap">
+          <div class="ss-jacket-grid" id="ss-jacket-grid">
+            <div class="ss-slot empty" aria-hidden="true"></div>
+            <div class="ss-slot empty" aria-hidden="true"></div>
+            <div class="ss-slot empty" aria-hidden="true"></div>
+
+            <div class="ss-slot empty" id="ss-slot-lead-empty" aria-hidden="true"></div>
+            <button type="button" class="ss-slot song-item is-selected" id="ss-song-card" data-song="you_and_aizu" data-se="decide">
+              <img id="ss-grid-jacket" src="charts/you_and_aizu_cover.png" alt="You & 合図">
+              <span class="ss-lv-badge diff-hard" id="ss-grid-lv">III</span>
+              <span class="ss-diamonds" id="ss-grid-diamonds" aria-hidden="true">
+                <i data-diff="hard"></i><i data-diff="expert"></i><i data-diff="master"></i>
+              </span>
+            </button>
+            <button type="button" class="ss-slot song-item" id="ss-song-card-younithm" data-song="younithm" data-se="decide" hidden>
+              <img id="ss-grid-jacket-younithm" src="charts/younithm_cover.png" alt="YOUNITHM">
+              <span class="ss-lv-badge diff-aethereal" id="ss-grid-lv-younithm">X</span>
+              <span class="ss-diamonds" id="ss-grid-diamonds-younithm" aria-hidden="true">
+                <i data-diff="aethereal"></i>
+              </span>
+            </button>
+            <div class="ss-slot empty" id="ss-slot-trail-empty" aria-hidden="true"></div>
+
+            <div class="ss-slot empty" aria-hidden="true"></div>
+            <div class="ss-slot empty" aria-hidden="true"></div>
+            <div class="ss-slot empty" aria-hidden="true"></div>
           </div>
-          <div class="rhythm-pads">
-            <button type="button" data-lane="0" aria-label="第一轨 D">D</button>
-            <button type="button" data-lane="1" aria-label="第二轨 F">F</button>
-            <button type="button" data-lane="2" aria-label="第三轨 J">J</button>
-            <button type="button" data-lane="3" aria-label="第四轨 K">K</button>
+
+          <!-- Explicit Unlock Conditions Strip (HOPE / ADIEU / 第2话) -->
+          <div class="ss-unlock-panel" id="ss-unlock-panel">
+            <div class="ss-unlock-item" id="unlock-row-hope">
+              <span class="u-state" id="unlock-state-hope">未解锁</span>
+              <span class="u-text"><b>HOPE V</b> 解锁条件：WISH 达成 ALL PERFECT</span>
+            </div>
+            <div class="ss-unlock-item" id="unlock-row-adieu">
+              <span class="u-state" id="unlock-state-adieu">未解锁</span>
+              <span class="u-text"><b>ADIEU VII</b> 解锁条件：HOPE 达成 BAD+MISS ≤ 10</span>
+            </div>
+            <div class="ss-unlock-item" id="unlock-row-ep2">
+              <span class="u-state" id="unlock-state-ep2">未解锁</span>
+              <span class="u-text"><b>第2话</b> 解锁条件：ADIEU 分数 ≥ 970,000</span>
+            </div>
           </div>
         </div>
-        <div class="rhythm-side">
-          <dl><div><dt>分数</dt><dd id="rhythm-score">0</dd></div><div><dt>连击</dt><dd id="rhythm-combo">0</dd></div></dl>
-          <p id="rhythm-status" aria-live="polite">音符到达判定线时，点击轨道下方的按键。</p>
-          <button type="button" id="rhythm-start" class="primary">开始练习 <span aria-hidden="true">›</span></button>
-          <button type="button" id="rhythm-sound" class="glass compact" aria-pressed="true">节拍声</button>
+
+        <!-- Center-Left: Pre-Live Ready Summary Card (shown in ready mode, matching Image 7 left layout) -->
+        <div class="ss-ready-panel" id="ss-ready-panel" hidden>
+          <div class="ready-card">
+            <div class="ready-card-head">
+              <span class="ready-card-tab">演出准备</span>
+              <strong id="ready-diff-summary">WISH III</strong>
+            </div>
+            <div class="ready-charter-line" id="ready-charter-line">Chart Designer: “us”</div>
+            <div class="ready-stats-row">
+              <div class="ready-stat-box is-score-only">
+                <strong id="ready-best-score">0000000</strong>
+              </div>
+            </div>
+            <div class="ready-rank-guide">
+              <div class="ready-rank-chips">
+                <span class="rchip is-d"><b>D</b></span>
+                <span class="rchip is-c"><b>C</b></span>
+                <span class="rchip is-b"><b>B</b></span>
+                <span class="rchip is-a"><b>A</b></span>
+                <span class="rchip is-s"><b>S</b></span>
+                <span class="rchip is-ss"><b>SS</b></span>
+              </div>
+            </div>
+            <div class="ready-quick-bar">
+              <span id="ready-settings-chip">流速 10.0 延迟 0</span>
+            </div>
+            <!-- 10-Second Auto-Start Countdown after Episode 1 -->
+            <div class="ready-auto-countdown" id="ready-auto-countdown" hidden>
+              <div class="rac-top">
+                <strong id="ready-countdown-text">10 秒后自动开始演出</strong>
+                <span>可点击右侧开始，或点齿轮修改设置</span>
+              </div>
+              <div class="rac-track" aria-hidden="true"><i id="ready-countdown-fill" style="width: 100%"></i></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Tilted PJSK Smartphone Preview Panel (select -> ready seamless transition!) -->
+        <div class="ss-phone-wrap">
+          <div class="ss-phone">
+            <div class="ss-phone-notch" aria-hidden="true"></div>
+            <div class="ss-phone-screen">
+              <div class="ss-phone-jacket">
+                <span class="ss-phone-tag" id="ss-phone-tag" hidden>“一切的终章”</span>
+                <img id="ss-phone-jacket-img" src="charts/you_and_aizu_cover.png" alt="">
+              </div>
+
+              <div class="ss-phone-meta-row">
+                <div class="ss-phone-meta">
+                  <strong id="ss-song-title">You &amp; 合図</strong>
+                  <span id="ss-song-artist">TAK</span>
+                  <span id="ss-song-vocal">Vo. 音乃瀬奏</span>
+                </div>
+                <div class="ss-best-rank" id="ss-best-rank-box">
+                  <img id="ss-best-rank-img" src="pjsk/live/rank_s.png" alt="" hidden>
+                  <span id="ss-best-rank-ss" class="rank-ss-badge small" hidden>SS</span>
+                  <span id="ss-best-rank-f" class="rank-f-badge small" hidden>F</span>
+                  <span id="ss-best-rank-none">—</span>
+                </div>
+              </div>
+
+              <!-- YOUNITHM Boss Challenge Easing Countdown (visible until cleared!) -->
+              <div class="ss-boss-easing-bar" id="ss-boss-easing-bar" hidden>
+                <strong id="ss-boss-easing-countdown">距离下一次条件缓和还剩--小时</strong>
+                <span id="ss-boss-easing-rule">总血量 2000 · GREAT -5 / GOOD -10 / MISS -20</span>
+              </div>
+
+              <!-- Select Mode Controls: 3 Difficulty Circles + "确定" -->
+              <div class="ss-phone-select-box" id="ss-phone-select-box">
+                <div class="ss-diff-row" id="ss-diff-row" role="radiogroup" aria-label="选择难度">
+                  <button type="button" class="diff-circle is-hard is-active" data-diff="hard" role="radio" aria-checked="true" data-se="decide">
+                    <span class="dc-ring"><strong id="ss-lv-hard">III</strong></span>
+                    <span class="dc-name" id="ss-name-hard">WISH</span>
+                  </button>
+                  <button type="button" class="diff-circle is-expert" data-diff="expert" role="radio" aria-checked="false" data-se="decide">
+                    <span class="dc-ring"><strong id="ss-lv-expert">V</strong><svg class="dc-lock-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 1 1 4 0v2h-4V7Z"/></svg></span>
+                    <span class="dc-name" id="ss-name-expert">HOPE</span>
+                  </button>
+                  <button type="button" class="diff-circle is-master" data-diff="master" role="radio" aria-checked="false" data-se="decide">
+                    <span class="dc-ring"><strong id="ss-lv-master">VII</strong><svg class="dc-lock-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2Zm-7-2a2 2 0 1 1 4 0v2h-4V7Z"/></svg></span>
+                    <span class="dc-name" id="ss-name-master">ADIEU</span>
+                  </button>
+                  <button type="button" class="diff-circle is-aethereal" data-diff="aethereal" role="radio" aria-checked="false" data-se="decide" hidden>
+                    <span class="dc-ring"><strong id="ss-lv-aethereal">X</strong></span>
+                    <span class="dc-name" id="ss-name-aethereal">AETHEREAL</span>
+                  </button>
+                </div>
+
+                <div class="ss-diff-lock-banner" id="ss-diff-lock-banner" hidden>解锁条件：WISH 达成 ALL PERFECT</div>
+
+                <button type="button" id="ss-confirm-btn" class="ss-confirm-btn" data-se="decide">确定</button>
+              </div>
+
+              <!-- Ready Mode Controls (Image 7): Difficulty Pill + Big Play Circle + Settings Gear-Note Button -->
+              <div class="ss-phone-ready-box" id="ss-phone-ready-box" hidden>
+                <span class="ss-ready-diff-pill diff-master" id="ss-ready-diff-pill">ADIEU</span>
+                <button type="button" id="ss-start-live-btn" class="ss-play-circle" data-se="title" aria-label="开始演出">
+                  <span class="ss-play-ring" aria-hidden="true"></span>
+                  <span class="ss-play-tri" aria-hidden="true"></span>
+                </button>
+                <div class="ss-ready-icons">
+                  <button type="button" id="ss-ready-settings-btn" class="ss-gear-btn" data-se="decide" aria-label="演出设置" title="演出设置">
+                    <svg class="ss-gear-svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.49.49 0 0 0-.49-.42h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.58.23-1.12.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.51.39 1.05.71 1.63.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.58-.23 1.12-.55 1.63-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
+
+    <!-- 5. 4K LIVE RHYTHM SCREEN (1:1 IMAGE 2 PRE-LIVE INTRO, GAMEPLAY & RESULT) -->
+    <section class="screen rhythm" data-screen="rhythm" aria-labelledby="rhythm-title" hidden>
+      <h1 id="rhythm-title" class="sr-only">四键节奏练习</h1>
+
+      <!-- Top HUD: Left Score Rank + Rainbow SCORE Bar | Right LIFE 1000 + Pause || -->
+      <header class="live-hud-top">
+        <div class="live-score-cluster">
+          <div class="score-rank-wrap">
+            <img id="live-rank-img" src="pjsk/live/rank_d.png" alt="Rank D">
+            <span id="live-rank-ss" class="rank-ss-badge hud" hidden>SS</span>
+            <span id="live-rank-f" class="rank-f-badge hud" hidden>F</span>
+            <span>SCORERANK</span>
+          </div>
+          <div class="score-gauge-col">
+            <div class="score-bar-box">
+              <span class="score-bar-title">SCORE</span>
+              <div class="score-ticks" aria-hidden="true">
+                <i style="left: 40%"><em>C</em></i>
+                <i style="left: 60%"><em>B</em></i>
+                <i style="left: 78%"><em>A</em></i>
+                <i style="left: 92%"><em>S</em></i>
+              </div>
+              <div class="score-bar-track">
+                <div class="score-bar-fill" id="live-score-fill" style="width: 0%"></div>
+              </div>
+            </div>
+            <div class="score-num-row">
+              <strong id="rhythm-score">0000000</strong>
+              <span id="live-score-gain" class="score-gain" aria-hidden="true"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="live-life-cluster">
+          <div class="life-bar-box">
+            <div class="life-head-row">
+              <span class="life-lbl">LIFE</span>
+              <strong id="live-life-num">1000</strong>
+            </div>
+            <div class="life-track-row">
+              <img class="life-heart" src="pjsk/live/icon_heart_gn.png" alt="" aria-hidden="true">
+              <div class="life-bar-track">
+                <img id="live-life-fill" class="life-bar-fill" src="pjsk/live/bar_life_gn.png" alt="" style="width: 100%">
+              </div>
+            </div>
+          </div>
+          <button type="button" id="rhythm-pause-btn" class="live-pause-btn" aria-label="暂停" data-se="decide">
+            <img src="pjsk/live/btn_pause.png" alt="" aria-hidden="true">
+          </button>
+        </div>
+      </header>
+
+      <div class="rhythm-stage-wrap">
+        <div class="rhythm-stage" id="rhythm-notes" aria-label="四条轨道">
+          <!-- Persistent Framed Song Jacket + Floor Reflection behind the 4K Lane (exact match to fumen.MP4!) -->
+          <div class="stage-jacket-backdrop" aria-hidden="true">
+            <div class="sjb-frame">
+              <div class="sjb-winbar"><i></i><i></i><i></i></div>
+              <img id="stage-bg-jacket" src="charts/you_and_aizu_cover.png" alt="">
+            </div>
+            <div class="sjb-reflect">
+              <img id="stage-bg-reflect" src="charts/you_and_aizu_cover.png" alt="">
+            </div>
+          </div>
+
+          <!-- Exact fumen.MP4 & judge_line.png Collinear Trapezoid Lane (viewBox 1000x560) -->
+          <!-- Vanish y=31.1 | Top y=64 (w=68: 466..534) | Judge y=411.4 (w=786: 107..893) | Bot y=560 (w=1093.1: -46.56..1046.56) -->
+          <svg class="pjsk-lane-svg" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="laneFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#0b1024" stop-opacity="0"/>
+                <stop offset="14%" stop-color="#0c1228" stop-opacity="0.54"/>
+                <stop offset="78%" stop-color="#101630" stop-opacity="0.68"/>
+                <stop offset="100%" stop-color="#141c3c" stop-opacity="0.82"/>
+              </linearGradient>
+              <linearGradient id="laneBeamGrad" x1="0" y1="1" x2="0" y2="0">
+                <stop offset="0%" stop-color="#66fff4" stop-opacity="0.58"/>
+                <stop offset="44%" stop-color="#86dcff" stop-opacity="0.2"/>
+                <stop offset="100%" stop-color="#86dcff" stop-opacity="0"/>
+              </linearGradient>
+              <linearGradient id="laneBeamGold" x1="0" y1="1" x2="0" y2="0">
+                <stop offset="0%" stop-color="#ffd86b" stop-opacity="0.68"/>
+                <stop offset="46%" stop-color="#ffba42" stop-opacity="0.26"/>
+                <stop offset="100%" stop-color="#ffe28a" stop-opacity="0"/>
+              </linearGradient>
+              <linearGradient id="laneInnerGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#b8dcff" stop-opacity="0"/>
+                <stop offset="14%" stop-color="#b8dcff" stop-opacity="0.24"/>
+                <stop offset="78%" stop-color="#c6dcff" stop-opacity="0.34"/>
+                <stop offset="100%" stop-color="#b8dcff" stop-opacity="0.24"/>
+              </linearGradient>
+              <linearGradient id="laneEdgeGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#a8e6ff" stop-opacity="0"/>
+                <stop offset="16%" stop-color="#a8ecff" stop-opacity="0.64"/>
+                <stop offset="76%" stop-color="#e0a6ff" stop-opacity="0.9"/>
+                <stop offset="100%" stop-color="#7ceeff" stop-opacity="0.45"/>
+              </linearGradient>
+            </defs>
+            <polygon points="466,64 534,64 1046.56,560 -46.56,560" fill="url(#laneFill)"/>
+            <g id="lane-group-4k">
+              <polygon id="rhythm-lane-0" class="lane-beam-poly" points="466,64 483,64 226.72,560 -46.56,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-lane-1" class="lane-beam-poly" points="483,64 500,64 500,560 226.72,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-lane-2" class="lane-beam-poly" points="500,64 517,64 773.28,560 500,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-lane-3" class="lane-beam-poly" points="517,64 534,64 1046.56,560 773.28,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-flash-0" class="lane-flash-poly" points="466,64 483,64 226.72,560 -46.56,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-flash-1" class="lane-flash-poly" points="483,64 500,64 500,560 226.72,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-flash-2" class="lane-flash-poly" points="500,64 517,64 773.28,560 500,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-flash-3" class="lane-flash-poly" points="517,64 534,64 1046.56,560 773.28,560" fill="url(#laneBeamGrad)"/>
+              <line x1="483" y1="64" x2="226.72" y2="560" stroke="url(#laneInnerGrad)" stroke-width="1.4"/>
+              <line x1="500" y1="64" x2="500" y2="560" stroke="url(#laneInnerGrad)" stroke-width="1.5"/>
+              <line x1="517" y1="64" x2="773.28" y2="560" stroke="url(#laneInnerGrad)" stroke-width="1.4"/>
+            </g>
+            <g id="lane-group-12k" style="display:none">
+              <polygon id="rhythm-12k-beam-0" class="lane-beam-poly" points="466,64 477.33,64 135.63,560 -46.56,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-12k-beam-1" class="lane-beam-poly" points="477.33,64 488.67,64 317.81,560 135.63,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-12k-beam-2" class="lane-beam-poly" points="488.67,64 500,64 500,560 317.81,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-12k-beam-3" class="lane-beam-poly" points="500,64 511.33,64 682.19,560 500,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-12k-beam-4" class="lane-beam-poly" points="511.33,64 522.67,64 864.37,560 682.19,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-12k-beam-5" class="lane-beam-poly" points="522.67,64 534,64 1046.56,560 864.37,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-12k-flash-0" class="lane-flash-poly" points="466,64 477.33,64 135.63,560 -46.56,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-12k-flash-1" class="lane-flash-poly" points="477.33,64 488.67,64 317.81,560 135.63,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-12k-flash-2" class="lane-flash-poly" points="488.67,64 500,64 500,560 317.81,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-12k-flash-3" class="lane-flash-poly" points="500,64 511.33,64 682.19,560 500,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-12k-flash-4" class="lane-flash-poly" points="511.33,64 522.67,64 864.37,560 682.19,560" fill="url(#laneBeamGrad)"/>
+              <polygon id="rhythm-12k-flash-5" class="lane-flash-poly" points="522.67,64 534,64 1046.56,560 864.37,560" fill="url(#laneBeamGrad)"/>
+              <line x1="477.33" y1="64" x2="135.63" y2="560" stroke="url(#laneInnerGrad)" stroke-width="1.35"/>
+              <line x1="488.67" y1="64" x2="317.81" y2="560" stroke="url(#laneInnerGrad)" stroke-width="1.35"/>
+              <line x1="500" y1="64" x2="500" y2="560" stroke="url(#laneInnerGrad)" stroke-width="1.5"/>
+              <line x1="511.33" y1="64" x2="682.19" y2="560" stroke="url(#laneInnerGrad)" stroke-width="1.35"/>
+              <line x1="522.67" y1="64" x2="864.37" y2="560" stroke="url(#laneInnerGrad)" stroke-width="1.35"/>
+            </g>
+            <line x1="466" y1="64" x2="-46.56" y2="560" stroke="url(#laneEdgeGrad)" stroke-width="2.2"/>
+            <line x1="534" y1="64" x2="1046.56" y2="560" stroke="url(#laneEdgeGrad)" stroke-width="2.2"/>
+          </svg>
+
+          <!-- Official Judgement Line collinear to highway at y=411.4/560 (73.47%), w=83.54%, h=8.49% -->
+          <img class="pjsk-judgeline-img" src="pjsk/live/judge_line.png" alt="" aria-hidden="true">
+
+          <!-- Hit Flare & Diamond Confetti Layer -->
+          <div class="live-fx-layer" id="live-fx-layer" aria-hidden="true"></div>
+
+          <!-- PJSK Visual Guide Ribbons Layer (masked cleanly by Upper Hidden setting) -->
+          <svg class="pjsk-guide-svg" id="rhythm-guide-svg" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true"></svg>
+
+          <!-- Hold / Slide Note Ribbon SVG Layer (masked cleanly by Upper Hidden setting) -->
+          <svg class="pjsk-hold-svg" id="rhythm-hold-svg" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true"></svg>
+
+          <!-- Official Notes Layer (masked cleanly by Upper Hidden setting) -->
+          <div class="rhythm-note-layer" id="rhythm-note-layer" aria-hidden="true"></div>
+
+          <!-- Resume 3-2-1 Countdown Overlay -->
+          <div class="live-resume-countdown" id="live-resume-countdown" hidden>3</div>
+
+          <!-- Official Judgement + FAST/LATE -->
+          <div class="pjsk-judge-pop" id="rhythm-judge-pop" aria-hidden="true">
+            <img id="rhythm-timing-img" class="timing-img" src="pjsk/live/judge_fast.png" alt="" hidden>
+            <img id="rhythm-judge-img" src="pjsk/live/judge_perfect.png" alt="" hidden>
+          </div>
+
+          <!-- Unified Perspective Multi-Touch Surface (4K & 12K, zero keyboard labels!) -->
+          <div class="rhythm-touch-surface" id="rhythm-touch-surface" aria-label="触屏判定区"></div>
+
+          <!-- Right-Side Iconic COMBO -->
+          <aside class="rhythm-combo-side" aria-live="polite">
+            <div class="pjsk-combo-display" id="rhythm-combo-wrap" data-has-combo="false">
+              <span>COMBO</span>
+              <strong id="rhythm-combo">0</strong>
+            </div>
+          </aside>
+
+          <!-- 1:1 Pre-Live Song Intro Transition (white veil dissolve + diagonal difficulty plate slide-out!) -->
+          <div class="live-intro-overlay" id="live-start-overlay">
+            <div class="intro-white-veil" aria-hidden="true"></div>
+            <div class="intro-bg-watermark" aria-hidden="true">
+              <img id="intro-watermark-img" src="charts/you_and_aizu_cover.png" alt="">
+            </div>
+            <div class="live-intro-card">
+              <div class="intro-jacket" id="intro-jacket-box">
+                <div class="intro-diff-plate" aria-hidden="true">
+                  <span class="intro-diff-bar" id="intro-diff-label">ADIEU</span>
+                </div>
+                <img id="intro-jacket-img" src="charts/you_and_aizu_cover.png" alt="" aria-hidden="true">
+              </div>
+              <div class="intro-meta">
+                <div class="intro-song-tag" id="intro-song-tag" hidden>“一切的终章”</div>
+                <h2 id="intro-song-title">You &amp; 合図</h2>
+                <p id="intro-song-credits">作词：TAK　作曲：TAK　编曲：TAK</p>
+                <p id="intro-song-vocal">演唱：音乃瀬奏　谱师：“Memories of 「pwq」 with TEAM{A&amp;B}”</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- End-of-Live Clear Banner Overlay (LIVE FINISH / LIVE CLEAR / FULL COMBO! / ALL PERFECT!!) -->
+          <div class="live-end-banner" id="live-end-banner" hidden>
+            <div class="live-end-ribbon" id="live-end-ribbon">
+              <strong id="live-end-text">LIVE CLEAR</strong>
+            </div>
+          </div>
+
+          <!-- 1:1 PJSK RESULT SCREEN (exact match to uploaded Result screenshots!) -->
+          <div class="live-result-screen" id="live-clear-screen" hidden>
+            <div class="result-watermark" aria-hidden="true">RESULT</div>
+
+            <!-- Top Floating Bar: Jacket + Song Title + Rainbow Rank Bar + Giant SS/S/A/B/C/D -->
+            <div class="result-topbar">
+              <div class="result-song-block">
+                <img class="result-jacket" id="result-jacket-img" src="charts/you_and_aizu_cover.png" alt="" aria-hidden="true">
+                <div class="result-song-info">
+                  <strong class="result-song-name" id="result-song-name">You &amp; 合図</strong>
+                  <div class="result-diff-row">
+                    <span class="result-diff-pill" id="result-diff-pill">ADIEU</span>
+                    <span class="result-lv-pill" id="result-lv-pill">歌曲等级 23</span>
+                  </div>
+                </div>
+              </div>
+              <div class="result-rank-bar-wrap">
+                <div class="result-ticks" aria-hidden="true">
+                  <i style="left: 40%"><em>C</em></i>
+                  <i style="left: 60%"><em>B</em></i>
+                  <i style="left: 78%"><em>A</em></i>
+                  <i style="left: 92%"><em>S</em></i>
+                </div>
+                <div class="result-gauge-track">
+                  <div class="result-gauge-fill" id="clear-gauge-fill" style="width: 0%"></div>
+                </div>
+              </div>
+              <div class="result-rank-strip">
+                <img id="clear-rank-img" src="pjsk/live/rank_s.png" alt="Rank">
+                <span id="clear-rank-ss" class="rank-ss-badge result" hidden>SS</span>
+                <span id="clear-rank-f" class="rank-f-badge result" hidden>F</span>
+                <span>SCORERANK</span>
+              </div>
+            </div>
+
+            <!-- Main Result Body: Score + High Score + 4-Tier Judgement (NO BAD) + COMBO + LATE/FAST Bar -->
+            <div class="result-body">
+              <div class="result-left-col">
+                <div class="result-score-block">
+                  <div class="result-score-main">
+                    <span class="result-score-lbl">得分</span>
+                    <div class="result-score-val-wrap">
+                      <span class="new-record-badge" id="result-new-record" hidden>✦NEW RECORD!✦</span>
+                      <strong class="result-score-digits" id="result-score-digits"></strong>
+                    </div>
+                  </div>
+                  <div class="result-hiscore-row">
+                    <span class="result-hiscore-lbl">最高得分</span>
+                    <strong class="result-hiscore-digits" id="result-hiscore-digits"></strong>
+                  </div>
+                </div>
+
+                <div class="result-detail-grid">
+                  <!-- 4-Tier Judgement Table (PERFECT / GREAT / GOOD / MISS; BAD cancelled) -->
+                  <dl class="result-judge-list">
+                    <div class="rj-row is-perfect"><dt>PERFECT</dt><dd id="res-perfect">0000</dd></div>
+                    <div class="rj-row is-great"><dt>GREAT</dt><dd id="res-great">0000</dd></div>
+                    <div class="rj-row is-good"><dt>GOOD</dt><dd id="res-good">0000</dd></div>
+                    <div class="rj-row is-miss"><dt>MISS</dt><dd id="res-miss">0000</dd></div>
+                  </dl>
+
+                  <!-- Right Sub-column: Finish Tag + COMBO + LATE / FAST Split Bar -->
+                  <div class="result-right-metrics">
+                    <div class="result-combo-block">
+                      <span class="result-fc-tag" id="result-fc-tag">LIVE CLEAR</span>
+                      <div class="result-combo-row">
+                        <span class="rc-lbl">COMBO</span>
+                        <strong id="res-combo">0</strong>
+                      </div>
+                    </div>
+
+                    <div class="result-timing-card">
+                      <div class="rt-head">
+                        <span class="rt-late-lbl">LATE</span>
+                        <span class="rt-fast-lbl">FAST</span>
+                      </div>
+                      <div class="rt-bar">
+                        <div class="rt-bar-late" id="res-late-bar" style="width: 50%"><span id="res-late">0</span></div>
+                        <div class="rt-bar-fast" id="res-fast-bar" style="width: 50%"><span id="res-fast">0</span></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Unlock Notification Pill on Result Screen -->
+            <div class="result-unlock-banner" id="result-unlock-banner" hidden></div>
+
+            <!-- Bottom-Right Action Pills (exact match to uploaded Result screenshots!) -->
+            <div class="result-actions">
+              <button type="button" id="clear-settings" class="pjsk-white-pill" data-se="decide">演出设置</button>
+              <button type="button" id="clear-retry" class="pjsk-white-pill" data-se="decide">再来一次</button>
+              <button type="button" id="clear-quit" class="pjsk-mint-pill" data-se="decide">继续</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Single Shared White Transition Flash across Screens -->
+    <div class="live-white-flash" id="live-white-flash" aria-hidden="true"></div>
+
+    <!-- FULL-SCREEN VIDEO CUTSCENE OVERLAY (YOUNITHM_UNLOCK.mp4 & FAILED.mp4) -->
+    <div class="cutscene-overlay" id="cutscene-overlay" hidden>
+      <video id="cutscene-video" playsinline webkit-playsinline preload="auto"></video>
+    </div>
   </main>
 
-  <dialog id="history-dialog" class="history" aria-labelledby="history-title">
-    <div class="history-head"><h2 id="history-title">剧情记录</h2><button type="button" class="glass compact" id="history-close">关闭</button></div>
+  <!-- PJSK 3.0+ WHITE ROUNDED MODAL: STORY SKIP CONFIRM (exact match to story.MP4 t_074s!) -->
+  <dialog id="story-skip-dialog" class="pjsk-white-modal" aria-labelledby="skip-modal-title">
+    <button type="button" class="modal-x" id="skip-cancel-x" aria-label="关闭" data-se="cancel">✕</button>
+    <p class="modal-msg" id="skip-modal-title">是否跳过剧情并返回剧情一览？</p>
+    <div class="modal-btn-row">
+      <button type="button" id="skip-cancel" class="pjsk-white-pill" data-se="cancel">取消</button>
+      <button type="button" id="skip-continue" class="pjsk-mint-pill" data-se="decide">继续观看</button>
+      <button type="button" id="skip-to-list" class="pjsk-mint-pill" data-se="decide">返回剧情一览</button>
+    </div>
+  </dialog>
+
+  <!-- PJSK 3.0+ WHITE ROUNDED MODAL: EPISODE COMPLETE -->
+  <dialog id="story-complete-dialog" class="pjsk-white-modal" aria-labelledby="complete-modal-title">
+    <button type="button" class="modal-x" id="complete-close-x" aria-label="关闭" data-se="cancel">✕</button>
+    <h2 class="modal-heading" id="complete-modal-title">第1话「真白なセカイ」阅读完成</h2>
+    <p class="modal-sub-msg" id="complete-modal-desc">「跟上前去」→ 第二话剧情制作中，敬请期待。<br>已解锁「歌曲演奏」与「群友语录」模式！</p>
+    <div class="modal-btn-row">
+      <button type="button" id="complete-to-list" class="pjsk-white-pill" data-se="decide">返回剧情一览</button>
+      <button type="button" id="complete-to-arcade" class="pjsk-mint-pill" data-se="decide">前往歌曲演奏</button>
+    </div>
+  </dialog>
+
+  <!-- PJSK 3.0+ WHITE ROUNDED MODAL: EPISODE INFO -->
+  <dialog id="ep-info-dialog" class="pjsk-white-modal" aria-labelledby="ep-info-title">
+    <button type="button" class="modal-x" id="ep-info-close-x" aria-label="关闭" data-se="cancel">✕</button>
+    <h2 class="modal-heading" id="ep-info-title">第1话 真白なセカイ</h2>
+    <p class="modal-sub-msg" id="ep-info-desc"></p>
+    <div class="modal-btn-row">
+      <button type="button" id="ep-info-ok" class="pjsk-mint-pill" data-se="decide">确定</button>
+    </div>
+  </dialog>
+
+  <!-- PJSK 3.0+ WHITE ROUNDED MODAL: TITLE MENU (exact match to register.MP4 t_165s!) -->
+  <dialog id="title-menu-dialog" class="pjsk-white-modal title-menu-modal" aria-labelledby="title-menu-heading">
+    <button type="button" class="modal-x" id="title-menu-close-x" aria-label="关闭" data-se="cancel">✕</button>
+    <h2 class="sr-only" id="title-menu-heading">标题菜单</h2>
+    <div class="title-menu-grid">
+      <button type="button" class="title-menu-item audio-toggle" data-audio-toggle aria-pressed="true" data-se="decide">
+        <span class="tm-ico" aria-hidden="true">♪</span>
+        <span data-audio-label>音效开</span>
+      </button>
+      <button type="button" class="title-menu-item" id="title-reset-btn" data-se="cancel">
+        <span class="tm-ico" aria-hidden="true">↺</span>
+        <span>清除存档数据</span>
+      </button>
+    </div>
+    <div class="modal-btn-row">
+      <button type="button" id="title-menu-close" class="pjsk-white-pill" data-se="cancel">关闭</button>
+    </div>
+  </dialog>
+
+  <!-- PJSK 3.0+ WHITE ROUNDED MODAL: RESET CONFIRM -->
+  <dialog id="title-reset-dialog" class="pjsk-white-modal" aria-labelledby="reset-confirm-title">
+    <button type="button" class="modal-x" id="reset-cancel-x" aria-label="关闭" data-se="cancel">✕</button>
+    <p class="modal-msg" id="reset-confirm-title">是否清除本地存档与角色名称，<br>重新开始注册？</p>
+    <div class="modal-btn-row">
+      <button type="button" id="reset-cancel" class="pjsk-white-pill" data-se="cancel">取消</button>
+      <button type="button" id="reset-confirm" class="pjsk-mint-pill" data-se="decide">清除并重来</button>
+    </div>
+  </dialog>
+
+  <!-- PJSK 3.0+ WHITE ROUNDED MODAL: STORY HISTORY -->
+  <dialog id="history-dialog" class="pjsk-white-modal wide" aria-labelledby="history-title">
+    <button type="button" class="modal-x" id="history-close" aria-label="关闭" data-se="cancel">✕</button>
+    <h2 class="modal-heading" id="history-title">剧情记录</h2>
     <ol id="history-list" class="history-list" tabindex="0"></ol>
-    <button type="button" id="story-restart" class="quiet restart">从头阅读</button>
+    <div class="modal-btn-row">
+      <button type="button" id="story-restart" class="pjsk-white-pill" data-se="cancel">从头阅读</button>
+      <button type="button" id="history-ok" class="pjsk-mint-pill" data-se="decide">返回剧情</button>
+    </div>
+  </dialog>
+
+  <!-- PJSK 1:1 LIVE PAUSE MODAL (exact match to fumen.MP4 Image 1!) -->
+  <dialog id="rhythm-pause-dialog" class="pjsk-white-modal pjsk-pause-modal" aria-labelledby="pause-title">
+    <p class="pause-msg" id="pause-title">演出已暂停。<br>是否继续演出?</p>
+    <div class="pause-row-3">
+      <button type="button" id="pause-quit" class="pjsk-white-pill" data-se="cancel">放弃</button>
+      <button type="button" id="pause-retry" class="pjsk-white-pill" data-se="decide">重试</button>
+      <button type="button" id="pause-resume" class="pjsk-mint-pill" data-se="decide">返回演出</button>
+    </div>
+  </dialog>
+
+  <!-- PJSK 1:1 RETRY CONFIRM MODAL (exact match to fumen.MP4 p_03!) -->
+  <dialog id="rhythm-retry-dialog" class="pjsk-white-modal" aria-labelledby="retry-confirm-title">
+    <button type="button" class="modal-x" id="retry-cancel-x" aria-label="关闭" data-se="cancel">✕</button>
+    <p class="modal-msg" id="retry-confirm-title">是否重新开始演出?</p>
+    <div class="modal-btn-row">
+      <button type="button" id="retry-cancel" class="pjsk-white-pill" data-se="cancel">取消</button>
+      <button type="button" id="retry-confirm" class="pjsk-mint-pill" data-se="decide">重试</button>
+    </div>
+  </dialog>
+
+  <!-- PJSK 1:1 LIVE SETTINGS MODAL (matching Images 3, 4, 5, 8!) -->
+  <dialog id="live-settings-dialog" class="pjsk-settings-modal" aria-labelledby="settings-title">
+    <div class="ps-tabs">
+      <span class="ps-tab is-active" id="settings-title">演出</span>
+      <button type="button" class="ps-close-x" id="settings-close" aria-label="关闭" data-se="cancel">✕</button>
+    </div>
+    <div class="ps-scroll">
+      <h3 class="ps-section-title">音符设置</h3>
+      <div class="ps-two-col">
+        <div class="ps-block">
+          <div class="ps-bar-label">音符速度</div>
+          <div class="ps-stepper-5">
+            <button type="button" class="ps-sbtn" data-step="speed" data-delta="-1" data-se="decide">-1</button>
+            <button type="button" class="ps-sbtn" data-step="speed" data-delta="-0.1" data-se="decide">-0.1</button>
+            <span class="ps-val-pill" id="val-speed">10.0</span>
+            <button type="button" class="ps-sbtn" data-step="speed" data-delta="0.1" data-se="decide">+0.1</button>
+            <button type="button" class="ps-sbtn" data-step="speed" data-delta="1" data-se="decide">+1</button>
+          </div>
+
+          <div class="ps-bar-label">调整判定时机</div>
+          <div class="ps-stepper-5">
+            <button type="button" class="ps-sbtn" data-step="offset" data-delta="-10" data-se="decide">-10</button>
+            <button type="button" class="ps-sbtn" data-step="offset" data-delta="-5" data-se="decide">-5</button>
+            <span class="ps-val-pill" id="val-offset">0 ms</span>
+            <button type="button" class="ps-sbtn" data-step="offset" data-delta="5" data-se="decide">+5</button>
+            <button type="button" class="ps-sbtn" data-step="offset" data-delta="10" data-se="decide">+10</button>
+          </div>
+
+          <div class="ps-bar-label">轨道上隐</div>
+          <div class="ps-stepper-5">
+            <button type="button" class="ps-sbtn" data-step="cover" data-delta="-10" data-se="decide">-10%</button>
+            <button type="button" class="ps-sbtn" data-step="cover" data-delta="-5" data-se="decide">-5%</button>
+            <span class="ps-val-pill" id="val-cover">0%</span>
+            <button type="button" class="ps-sbtn" data-step="cover" data-delta="5" data-se="decide">+5%</button>
+            <button type="button" class="ps-sbtn" data-step="cover" data-delta="10" data-se="decide">+10%</button>
+          </div>
+        </div>
+
+        <div class="ps-preview-card" aria-hidden="true">
+          <div class="ps-preview-lane">
+            <div class="ps-preview-cover" id="ps-preview-cover"></div>
+            <div class="ps-preview-note"></div>
+            <div class="ps-preview-judge"></div>
+          </div>
+          <span class="ps-preview-cap" id="ps-preview-cap">流速 10.0 · 上隐 0%</span>
+        </div>
+      </div>
+
+      <h3 class="ps-section-title">清晰度 · 特效设置</h3>
+      <div class="ps-three-col">
+        <div class="ps-mini-ctrl">
+          <div class="ps-bar-label">长音符不透明度</div>
+          <div class="ps-stepper-3">
+            <button type="button" class="ps-sbtn" data-step="holdAlpha" data-delta="-10" data-se="decide">−</button>
+            <span class="ps-val-pill" id="val-hold-alpha">65%</span>
+            <button type="button" class="ps-sbtn" data-step="holdAlpha" data-delta="10" data-se="decide">+</button>
+          </div>
+        </div>
+        <div class="ps-mini-ctrl">
+          <div class="ps-bar-label">背景亮度</div>
+          <div class="ps-stepper-3">
+            <button type="button" class="ps-sbtn" data-step="bgBright" data-delta="-10" data-se="decide">−</button>
+            <span class="ps-val-pill" id="val-bg-bright">60%</span>
+            <button type="button" class="ps-sbtn" data-step="bgBright" data-delta="10" data-se="decide">+</button>
+          </div>
+        </div>
+        <div class="ps-mini-ctrl">
+          <div class="ps-bar-label">轨道不透明度</div>
+          <div class="ps-stepper-3">
+            <button type="button" class="ps-sbtn" data-step="laneAlpha" data-delta="-10" data-se="decide">−</button>
+            <span class="ps-val-pill" id="val-lane-alpha">85%</span>
+            <button type="button" class="ps-sbtn" data-step="laneAlpha" data-delta="10" data-se="decide">+</button>
+          </div>
+        </div>
+      </div>
+
+      <h3 class="ps-section-title">演出辅助设置</h3>
+      <div class="ps-three-col">
+        <div class="ps-mini-ctrl">
+          <div class="ps-bar-label">同时按下提示线</div>
+          <div class="ps-radio-pair" data-toggle-key="syncLine">
+            <button type="button" class="ps-radio" data-val="true" data-se="decide"><i></i><span>开启</span></button>
+            <button type="button" class="ps-radio" data-val="false" data-se="decide"><i></i><span>关闭</span></button>
+          </div>
+        </div>
+        <div class="ps-mini-ctrl">
+          <div class="ps-bar-label">LATE / FAST</div>
+          <div class="ps-radio-pair" data-toggle-key="showFastLate">
+            <button type="button" class="ps-radio" data-val="true" data-se="decide"><i></i><span>开启</span></button>
+            <button type="button" class="ps-radio" data-val="false" data-se="decide"><i></i><span>关闭</span></button>
+          </div>
+        </div>
+        <div class="ps-mini-ctrl">
+          <div class="ps-bar-label">镜像谱面</div>
+          <div class="ps-radio-pair" data-toggle-key="mirror">
+            <button type="button" class="ps-radio" data-val="true" data-se="decide"><i></i><span>开启</span></button>
+            <button type="button" class="ps-radio" data-val="false" data-se="decide"><i></i><span>关闭</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="ps-foot">
+      <button type="button" id="settings-reset" class="pjsk-white-pill" data-se="cancel">恢复默认</button>
+      <button type="button" id="settings-ok" class="pjsk-white-pill ps-close-pill" data-se="decide">关闭</button>
+    </div>
+  </dialog>
+
+  <!-- UTILITY MODAL (tucked behind top-right ≡ button): Malody .mc & Audio Import -->
+  <dialog id="ss-import-dialog" class="pjsk-white-modal" aria-labelledby="import-modal-title">
+    <button type="button" class="modal-x" id="import-close" aria-label="关闭" data-se="cancel">✕</button>
+    <h2 class="modal-heading" id="import-modal-title">谱面与音频载入</h2>
+    <p class="import-modal-desc" id="ss-import-status">当前使用内置三难度示例谱，可随时导入 Malody 4K (.mc) 谱面与曲目音频。</p>
+    <div class="pause-grid">
+      <button type="button" id="ss-import-mc-btn" class="pjsk-mint-pill" data-se="decide">导入当前难度 .mc</button>
+      <button type="button" id="ss-audio-btn" class="pjsk-white-pill" data-se="decide">载入本地音频</button>
+      <button type="button" id="import-ok" class="pjsk-white-pill span-2" data-se="decide">完成</button>
+    </div>
   </dialog>
 </body>
 </html>
