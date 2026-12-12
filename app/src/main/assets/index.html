@@ -12,11 +12,11 @@
   <meta name="theme-color" content="#67f0d6">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'">
   <title>排位群终章</title>
-  <link rel="stylesheet" href="ui.css?v=29">
-  <script defer src="quiz_bank.js?v=29"></script>
-  <script defer src="charts/you_and_aizu.js?v=29"></script>
-  <script defer src="charts/younithm.js?v=29"></script>
-  <script defer src="app.js?v=29"></script>
+  <link rel="stylesheet" href="ui.css?v=30">
+  <script defer src="quiz_bank.js?v=30"></script>
+  <script defer src="charts/you_and_aizu.js?v=30"></script>
+  <script defer src="charts/younithm.js?v=30"></script>
+  <script defer src="app.js?v=30"></script>
 </head>
 <body>
   <main id="game" aria-label="排位群终章">
@@ -156,7 +156,7 @@
       <header class="storyselect-top">
         <div class="ss-top-left">
           <button type="button" class="pjsk-white-circle" data-go="home" data-se="cancel" aria-label="返回主界面">
-            <span class="back-arrow-dark" aria-hidden="true">↩</span>
+            <span class="back-arrow-dark" aria-hidden="true"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></span>
           </button>
         </div>
       </header>
@@ -260,22 +260,22 @@
 
       <!-- Exact Right-Side Translucent Story Drawer (from story.MP4 f_02..f_07!) -->
       <aside class="story-drawer" id="story-drawer" hidden aria-label="剧情菜单">
-        <button type="button" id="story-menu-close" class="drawer-close-x" aria-label="关闭菜单" data-se="cancel">✕</button>
+        <button type="button" id="story-menu-close" class="drawer-close-x" aria-label="关闭菜单" data-se="cancel"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
         <button type="button" class="drawer-btn muted-btn" data-go="storyselect" data-se="cancel">
-          <span class="d-ico">↩</span><span>剧情一览</span>
+          <span class="d-ico" aria-hidden="true"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></span><span>剧情一览</span>
         </button>
         <div class="drawer-sep" aria-hidden="true"></div>
         <button type="button" id="story-auto" class="drawer-btn" aria-pressed="false" data-se="decide">
-          <span class="d-ico">▶</span><span data-action-label>AUTO</span>
+          <span class="d-ico" aria-hidden="true"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.5v13l11-6.5-11-6.5z"/></svg></span><span data-action-label>AUTO</span>
         </button>
         <button type="button" id="story-skip" class="drawer-btn" data-se="decide">
-          <span class="d-ico">⏭</span><span>跳过</span>
+          <span class="d-ico" aria-hidden="true"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M5 6v12l8.5-6L5 6zm9.5 0v12h3V6h-3z"/></svg></span><span>跳过</span>
         </button>
         <button type="button" id="story-fast" class="drawer-btn" aria-pressed="false" data-se="decide">
-          <span class="d-ico d-ico-ff">▶▶</span><span data-action-label>快进</span>
+          <span class="d-ico" aria-hidden="true"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M3.5 6v12l8-6-8-6zm9 0v12l8-6-8-6z"/></svg></span><span data-action-label>快进</span>
         </button>
         <button type="button" id="story-prev" class="drawer-btn" data-se="cancel">
-          <span class="d-ico">⏮</span><span>上一句</span>
+          <span class="d-ico" aria-hidden="true"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M6.5 6v12h3V6h-3zm4 6l8.5 6V6l-8.5 6z"/></svg></span><span>上一句</span>
         </button>
         <div class="drawer-grid-2">
           <button type="button" id="story-hide" class="drawer-tile" aria-pressed="false" data-se="decide">
@@ -308,7 +308,7 @@
               <span data-action-label class="sr-only">下一句</span>
               <img class="adv-note-icon" src="pjsk/ui/icon_note_s.png" alt="" aria-hidden="true">
             </button>
-            <span class="adv-mode-pill" id="story-mode-pill" hidden>▶ AUTO</span>
+            <span class="adv-mode-pill" id="story-mode-pill" hidden>AUTO</span>
           </div>
         </div>
       </div>
@@ -322,7 +322,7 @@
       <header class="pjsk-float-top">
         <div class="float-left">
           <button type="button" class="pjsk-white-circle" data-go="home" data-se="cancel" aria-label="返回主界面">
-            <span class="back-arrow-dark" aria-hidden="true">↩</span>
+            <span class="back-arrow-dark" aria-hidden="true"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></span>
           </button>
           <div class="pjsk-title-pill"><h1 id="arcade-title">LIVE · 小游戏</h1></div>
         </div>
@@ -359,7 +359,7 @@
       <header class="pjsk-float-top">
         <div class="float-left">
           <button type="button" class="pjsk-white-circle" data-go="arcade" data-se="cancel" aria-label="返回小游戏">
-            <span class="back-arrow-dark" aria-hidden="true">↩</span>
+            <span class="back-arrow-dark" aria-hidden="true"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></span>
           </button>
           <div class="pjsk-title-pill">
             <h1 id="quiz-title">这是谁说的？</h1>
@@ -397,7 +397,7 @@
       <header class="ss-topbar">
         <div class="ss-top-left">
           <button type="button" class="pjsk-white-circle" id="ss-back-btn" data-se="cancel" aria-label="返回">
-            <span class="back-arrow-dark" aria-hidden="true">↩</span>
+            <span class="back-arrow-dark" aria-hidden="true"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></span>
           </button>
         </div>
         <div class="ss-top-right"></div>
@@ -433,22 +433,6 @@
             <div class="ss-slot empty" aria-hidden="true"></div>
             <div class="ss-slot empty" aria-hidden="true"></div>
             <div class="ss-slot empty" aria-hidden="true"></div>
-          </div>
-
-          <!-- Explicit Unlock Conditions Strip (HOPE / ADIEU / 第2话) -->
-          <div class="ss-unlock-panel" id="ss-unlock-panel">
-            <div class="ss-unlock-item" id="unlock-row-hope">
-              <span class="u-state" id="unlock-state-hope">未解锁</span>
-              <span class="u-text"><b>HOPE V</b> 解锁条件：WISH 达成 ALL PERFECT</span>
-            </div>
-            <div class="ss-unlock-item" id="unlock-row-adieu">
-              <span class="u-state" id="unlock-state-adieu">未解锁</span>
-              <span class="u-text"><b>ADIEU VII</b> 解锁条件：HOPE 达成 BAD+MISS ≤ 10</span>
-            </div>
-            <div class="ss-unlock-item" id="unlock-row-ep2">
-              <span class="u-state" id="unlock-state-ep2">未解锁</span>
-              <span class="u-text"><b>第2话</b> 解锁条件：ADIEU 分数 ≥ 970,000</span>
-            </div>
           </div>
         </div>
 
@@ -708,17 +692,8 @@
           <!-- Official Judgement Line collinear to highway at y=411.4/560 (73.47%), w=83.54%, h=8.49% -->
           <img class="pjsk-judgeline-img" src="pjsk/live/judge_line.png" alt="" aria-hidden="true">
 
-          <!-- Hit Flare & Diamond Confetti Layer -->
-          <div class="live-fx-layer" id="live-fx-layer" aria-hidden="true"></div>
-
-          <!-- PJSK Visual Guide Ribbons Layer (masked cleanly by Upper Hidden setting) -->
-          <svg class="pjsk-guide-svg" id="rhythm-guide-svg" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true"></svg>
-
-          <!-- Hold / Slide Note Ribbon SVG Layer (masked cleanly by Upper Hidden setting) -->
-          <svg class="pjsk-hold-svg" id="rhythm-hold-svg" viewBox="0 0 1000 560" preserveAspectRatio="none" aria-hidden="true"></svg>
-
-          <!-- Official Notes Layer (masked cleanly by Upper Hidden setting) -->
-          <div class="rhythm-note-layer" id="rhythm-note-layer" aria-hidden="true"></div>
+          <!-- High-FPS Retina Canvas Renderer (Guides, Holds, Sync Lines, Notes, Flick Arrows & Hit FX — zero DOM thrashing!) -->
+          <canvas class="rhythm-canvas" id="rhythm-canvas" aria-hidden="true"></canvas>
 
           <!-- Resume 3-2-1 Countdown Overlay -->
           <div class="live-resume-countdown" id="live-resume-countdown" hidden>3</div>
@@ -880,7 +855,7 @@
 
   <!-- PJSK 3.0+ WHITE ROUNDED MODAL: STORY SKIP CONFIRM (exact match to story.MP4 t_074s!) -->
   <dialog id="story-skip-dialog" class="pjsk-white-modal" aria-labelledby="skip-modal-title">
-    <button type="button" class="modal-x" id="skip-cancel-x" aria-label="关闭" data-se="cancel">✕</button>
+    <button type="button" class="modal-x" id="skip-cancel-x" aria-label="关闭" data-se="cancel"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
     <p class="modal-msg" id="skip-modal-title">是否跳过剧情并返回剧情一览？</p>
     <div class="modal-btn-row">
       <button type="button" id="skip-cancel" class="pjsk-white-pill" data-se="cancel">取消</button>
@@ -891,7 +866,7 @@
 
   <!-- PJSK 3.0+ WHITE ROUNDED MODAL: EPISODE COMPLETE -->
   <dialog id="story-complete-dialog" class="pjsk-white-modal" aria-labelledby="complete-modal-title">
-    <button type="button" class="modal-x" id="complete-close-x" aria-label="关闭" data-se="cancel">✕</button>
+    <button type="button" class="modal-x" id="complete-close-x" aria-label="关闭" data-se="cancel"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
     <h2 class="modal-heading" id="complete-modal-title">第1话「真白なセカイ」阅读完成</h2>
     <p class="modal-sub-msg" id="complete-modal-desc">「跟上前去」→ 第二话剧情制作中，敬请期待。<br>已解锁「歌曲演奏」与「群友语录」模式！</p>
     <div class="modal-btn-row">
@@ -902,7 +877,7 @@
 
   <!-- PJSK 3.0+ WHITE ROUNDED MODAL: EPISODE INFO -->
   <dialog id="ep-info-dialog" class="pjsk-white-modal" aria-labelledby="ep-info-title">
-    <button type="button" class="modal-x" id="ep-info-close-x" aria-label="关闭" data-se="cancel">✕</button>
+    <button type="button" class="modal-x" id="ep-info-close-x" aria-label="关闭" data-se="cancel"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
     <h2 class="modal-heading" id="ep-info-title">第1话 真白なセカイ</h2>
     <p class="modal-sub-msg" id="ep-info-desc"></p>
     <div class="modal-btn-row">
@@ -912,15 +887,15 @@
 
   <!-- PJSK 3.0+ WHITE ROUNDED MODAL: TITLE MENU (exact match to register.MP4 t_165s!) -->
   <dialog id="title-menu-dialog" class="pjsk-white-modal title-menu-modal" aria-labelledby="title-menu-heading">
-    <button type="button" class="modal-x" id="title-menu-close-x" aria-label="关闭" data-se="cancel">✕</button>
+    <button type="button" class="modal-x" id="title-menu-close-x" aria-label="关闭" data-se="cancel"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
     <h2 class="sr-only" id="title-menu-heading">标题菜单</h2>
     <div class="title-menu-grid">
       <button type="button" class="title-menu-item audio-toggle" data-audio-toggle aria-pressed="true" data-se="decide">
-        <span class="tm-ico" aria-hidden="true">♪</span>
+        <span class="tm-ico" aria-hidden="true"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></span>
         <span data-audio-label>音效开</span>
       </button>
       <button type="button" class="title-menu-item" id="title-reset-btn" data-se="cancel">
-        <span class="tm-ico" aria-hidden="true">↺</span>
+        <span class="tm-ico" aria-hidden="true"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg></span>
         <span>清除存档数据</span>
       </button>
     </div>
@@ -931,7 +906,7 @@
 
   <!-- PJSK 3.0+ WHITE ROUNDED MODAL: RESET CONFIRM -->
   <dialog id="title-reset-dialog" class="pjsk-white-modal" aria-labelledby="reset-confirm-title">
-    <button type="button" class="modal-x" id="reset-cancel-x" aria-label="关闭" data-se="cancel">✕</button>
+    <button type="button" class="modal-x" id="reset-cancel-x" aria-label="关闭" data-se="cancel"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
     <p class="modal-msg" id="reset-confirm-title">是否清除本地存档与角色名称，<br>重新开始注册？</p>
     <div class="modal-btn-row">
       <button type="button" id="reset-cancel" class="pjsk-white-pill" data-se="cancel">取消</button>
@@ -941,7 +916,7 @@
 
   <!-- PJSK 3.0+ WHITE ROUNDED MODAL: STORY HISTORY -->
   <dialog id="history-dialog" class="pjsk-white-modal wide" aria-labelledby="history-title">
-    <button type="button" class="modal-x" id="history-close" aria-label="关闭" data-se="cancel">✕</button>
+    <button type="button" class="modal-x" id="history-close" aria-label="关闭" data-se="cancel"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
     <h2 class="modal-heading" id="history-title">剧情记录</h2>
     <ol id="history-list" class="history-list" tabindex="0"></ol>
     <div class="modal-btn-row">
@@ -962,7 +937,7 @@
 
   <!-- PJSK 1:1 RETRY CONFIRM MODAL (exact match to fumen.MP4 p_03!) -->
   <dialog id="rhythm-retry-dialog" class="pjsk-white-modal" aria-labelledby="retry-confirm-title">
-    <button type="button" class="modal-x" id="retry-cancel-x" aria-label="关闭" data-se="cancel">✕</button>
+    <button type="button" class="modal-x" id="retry-cancel-x" aria-label="关闭" data-se="cancel"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
     <p class="modal-msg" id="retry-confirm-title">是否重新开始演出?</p>
     <div class="modal-btn-row">
       <button type="button" id="retry-cancel" class="pjsk-white-pill" data-se="cancel">取消</button>
@@ -974,7 +949,7 @@
   <dialog id="live-settings-dialog" class="pjsk-settings-modal" aria-labelledby="settings-title">
     <div class="ps-tabs">
       <span class="ps-tab is-active" id="settings-title">演出</span>
-      <button type="button" class="ps-close-x" id="settings-close" aria-label="关闭" data-se="cancel">✕</button>
+      <button type="button" class="ps-close-x" id="settings-close" aria-label="关闭" data-se="cancel"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <div class="ps-scroll">
       <h3 class="ps-section-title">音符设置</h3>
@@ -1079,7 +1054,7 @@
 
   <!-- UTILITY MODAL (tucked behind top-right ≡ button): Malody .mc & Audio Import -->
   <dialog id="ss-import-dialog" class="pjsk-white-modal" aria-labelledby="import-modal-title">
-    <button type="button" class="modal-x" id="import-close" aria-label="关闭" data-se="cancel">✕</button>
+    <button type="button" class="modal-x" id="import-close" aria-label="关闭" data-se="cancel"><svg class="svg-ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
     <h2 class="modal-heading" id="import-modal-title">谱面与音频载入</h2>
     <p class="import-modal-desc" id="ss-import-status">当前使用内置三难度示例谱，可随时导入 Malody 4K (.mc) 谱面与曲目音频。</p>
     <div class="pause-grid">

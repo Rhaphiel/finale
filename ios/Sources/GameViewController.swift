@@ -67,6 +67,18 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
             name: UIApplication.willEnterForegroundNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDidBecomeActive),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAudioInterruption(_:)),
+            name: AVAudioSession.interruptionNotification,
+            object: nil
+        )
 
         wv.load(URLRequest(url: assetServer.entryURL))
     }
@@ -86,6 +98,30 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
     @objc private func handleWillEnterForeground() {
         configureAudioSession()
         _ = server?.start()
+        resumeWebAudio()
+    }
+
+    @objc private func handleDidBecomeActive() {
+        configureAudioSession()
+        _ = server?.start()
+        resumeWebAudio()
+    }
+
+    @objc private func handleAudioInterruption(_ notification: Notification) {
+        guard let info = notification.userInfo,
+              let typeVal = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: typeVal),
+              type == .ended else {
+            return
+        }
+        configureAudioSession()
+        resumeWebAudio()
+    }
+
+    private func resumeWebAudio() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            self?.webView?.evaluateJavaScript("window.finaleResumeAudio && window.finaleResumeAudio();", completionHandler: nil)
+        }
     }
 
     private func configureAudioSession() {

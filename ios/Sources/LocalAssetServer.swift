@@ -234,7 +234,7 @@ final class LocalAssetServer {
             return
         }
 
-        conn.send(content: Data(headerString.utf8), completion: .contentProcessed { [weak self] err in
+        conn.send(content: Data(headerString.utf8), contentContext: .defaultMessage, isComplete: false, completion: .contentProcessed { [weak self] err in
             if err != nil {
                 try? handle.close()
                 conn.cancel()
@@ -247,9 +247,7 @@ final class LocalAssetServer {
     private func streamBody(handle: FileHandle, remaining: Int64, on conn: NWConnection) {
         if remaining <= 0 {
             try? handle.close()
-            conn.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
-                conn.cancel()
-            })
+            finishConnection(conn)
             return
         }
         let chunkSize = Int(min(remaining, 262144))
@@ -263,7 +261,7 @@ final class LocalAssetServer {
         }
         if chunk.isEmpty {
             try? handle.close()
-            conn.cancel()
+            finishConnection(conn)
             return
         }
         let nextRemaining = remaining - Int64(chunk.count)
@@ -273,14 +271,37 @@ final class LocalAssetServer {
             contentContext: isLast ? .finalMessage : .defaultMessage,
             isComplete: isLast,
             completion: .contentProcessed { [weak self] err in
-                if err != nil || isLast {
+                if err != nil {
                     try? handle.close()
                     conn.cancel()
+                    return
+                }
+                if isLast {
+                    try? handle.close()
+                    self?.waitPeerCloseThenCancel(conn)
                     return
                 }
                 self?.streamBody(handle: handle, remaining: nextRemaining, on: conn)
             }
         )
+    }
+
+    private func finishConnection(_ conn: NWConnection) {
+        conn.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] _ in
+            self?.waitPeerCloseThenCancel(conn)
+        })
+    }
+
+    private func waitPeerCloseThenCancel(_ conn: NWConnection) {
+        // Allow iOS URLSession / AVFoundation to drain the loopback socket cleanly before tearing down (avoids TCP RST truncation on MP3/MP4!)
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in
+            conn.cancel()
+        }
+        queue.asyncAfter(deadline: .now() + 2.5) {
+            if conn.state != .cancelled {
+                conn.cancel()
+            }
+        }
     }
 
     private func sendSimple(status: String, on conn: NWConnection) {
@@ -289,8 +310,8 @@ final class LocalAssetServer {
     }
 
     private func sendFinal(_ data: Data, on conn: NWConnection) {
-        conn.send(content: data, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
-            conn.cancel()
+        conn.send(content: data, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] _ in
+            self?.waitPeerCloseThenCancel(conn)
         })
     }
 

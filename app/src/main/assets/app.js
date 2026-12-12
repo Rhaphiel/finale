@@ -67,30 +67,94 @@
     }
   }
 
-  // Zero-latency Web Audio API SE engine (avoids Android WebView AudioTrack exhaustion & audio-focus ducking!)
+  // Zero-latency Web Audio API SE engine (handles iOS 'interrupted' state after backgrounding!)
   let seCtx = null;
   const seBuffers = new Map();
   let sePreloadStarted = false;
+  let seDecodeGeneration = 0;
 
-  function ensureSeContext() {
+  function loadAllSeBuffers(ctx, gen) {
+    for (const [k, url] of Object.entries(seSources)) {
+      if (seBuffers.has(k)) continue;
+      fetch(url)
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((buf) => (buf && ctx && gen === seDecodeGeneration ? ctx.decodeAudioData(buf) : null))
+        .then((decoded) => {
+          if (decoded && gen === seDecodeGeneration) seBuffers.set(k, decoded);
+        })
+        .catch(() => {});
+    }
+  }
+
+  function kickSilentAudioBuffer(ctx) {
+    if (!ctx) return;
+    try {
+      const b = ctx.createBuffer(1, 1, 22050);
+      const s = ctx.createBufferSource();
+      s.buffer = b;
+      s.connect(ctx.destination);
+      s.start(0);
+    } catch {}
+  }
+
+  function ensureSeContext(forceRecreate = false) {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return null;
-    if (!seCtx) {
-      try { seCtx = new Ctx(); } catch { return null; }
+    if (forceRecreate || (seCtx && seCtx.state === 'closed')) {
+      try { seCtx?.close?.(); } catch {}
+      seCtx = null;
+      seBuffers.clear();
+      songBuffers.clear();
+      songLoadingPromises.clear();
+      sePreloadStarted = false;
+      seDecodeGeneration += 1;
     }
-    if (seCtx.state === 'suspended') void seCtx.resume().catch(() => {});
-    if (!sePreloadStarted) {
-      sePreloadStarted = true;
-      for (const [k, url] of Object.entries(seSources)) {
-        fetch(url)
-          .then((r) => (r.ok ? r.arrayBuffer() : null))
-          .then((buf) => (buf && seCtx ? seCtx.decodeAudioData(buf) : null))
-          .then((decoded) => { if (decoded) seBuffers.set(k, decoded); })
-          .catch(() => {});
+    if (!seCtx) {
+      try {
+        seCtx = new Ctx();
+        const myCtx = seCtx;
+        myCtx.onstatechange = () => {
+          if (myCtx === seCtx && !document.hidden && myCtx.state !== 'running' && audioState.unlocked) {
+            void myCtx.resume().catch(() => {});
+          }
+        };
+      } catch {
+        return null;
       }
+    }
+    if (seCtx.state !== 'running') {
+      void seCtx.resume().catch(() => {});
+    }
+    if (!sePreloadStarted || seBuffers.size < Object.keys(seSources).length) {
+      sePreloadStarted = true;
+      loadAllSeBuffers(seCtx, seDecodeGeneration);
     }
     return seCtx;
   }
+
+  function resumeAllAudio() {
+    const ctx = ensureSeContext();
+    if (ctx) {
+      if (ctx.state !== 'running') {
+        void ctx.resume().then(() => {
+          kickSilentAudioBuffer(ctx);
+        }).catch(() => {
+          // If iOS permanently wedged the AudioContext after backgrounding, rebuild cleanly
+          const rebuilt = ensureSeContext(true);
+          if (rebuilt) {
+            void rebuilt.resume().catch(() => {});
+            kickSilentAudioBuffer(rebuilt);
+          }
+        });
+      } else {
+        kickSilentAudioBuffer(ctx);
+      }
+    }
+    if (audioState.enabled && audioState.unlocked && !document.hidden) {
+      syncBgmForScreen(screen);
+    }
+  }
+  window.finaleResumeAudio = resumeAllAudio;
 
   function playSe(key, volume = 0.65) {
     if (!audioState.enabled || !seSources[key]) return;
@@ -98,6 +162,7 @@
     const buf = seBuffers.get(key);
     if (ctx && buf) {
       try {
+        if (ctx.state !== 'running') void ctx.resume().catch(() => {});
         const src = ctx.createBufferSource();
         const gain = ctx.createGain();
         src.buffer = buf;
@@ -115,6 +180,27 @@
     } catch { /* Ignore audio errors. */ }
   }
 
+  // Persistent single BGM <audio> element (preserves iOS WebKit user-gesture autoplay grant across screen switches!)
+  const sharedBgmEl = new Audio();
+  sharedBgmEl.preload = 'auto';
+  sharedBgmEl.setAttribute('playsinline', '');
+  let sharedBgmPreviewStart = 0;
+  sharedBgmEl.addEventListener('loadedmetadata', () => {
+    if (sharedBgmPreviewStart > 0) {
+      try {
+        if (sharedBgmEl.duration && sharedBgmPreviewStart < sharedBgmEl.duration - 4) {
+          sharedBgmEl.currentTime = sharedBgmPreviewStart;
+        }
+      } catch {}
+    }
+  });
+  sharedBgmEl.addEventListener('timeupdate', () => {
+    if (sharedBgmPreviewStart > 0 && sharedBgmEl.currentTime >= sharedBgmPreviewStart + 28) {
+      try { sharedBgmEl.currentTime = sharedBgmPreviewStart; } catch {}
+    }
+  });
+  audioState.bgmEl = sharedBgmEl;
+
   function syncBgmForScreen(targetScreen) {
     let src = bgmTracks[targetScreen] || null;
     let previewStartSec = 0;
@@ -123,49 +209,42 @@
       previewStartSec = (songData.previewMs || 0) / 1000;
     }
     if (!audioState.enabled || !src) {
-      if (audioState.bgmEl) audioState.bgmEl.pause();
+      sharedBgmEl.pause();
       if (!src) audioState.currentBgmKey = null;
       return;
     }
     const bgmKey = `${src}#${previewStartSec}`;
-    if (audioState.currentBgmKey === bgmKey && audioState.bgmEl) {
-      if (audioState.unlocked && audioState.bgmEl.paused) {
-        void audioState.bgmEl.play().catch(() => {});
+    if (audioState.currentBgmKey === bgmKey) {
+      if (audioState.unlocked && sharedBgmEl.paused) {
+        void sharedBgmEl.play().catch(() => {});
       }
       return;
     }
-    if (audioState.bgmEl) {
-      audioState.bgmEl.pause();
-      audioState.bgmEl.currentTime = 0;
-    }
-    const bgm = new Audio(src);
-    bgm.loop = previewStartSec <= 0;
-    bgm.volume = previewStartSec > 0 ? 0.48 : 0.36;
-    if (previewStartSec > 0) {
-      const seekPreview = () => {
-        try {
-          if (bgm.duration && previewStartSec < bgm.duration - 4) bgm.currentTime = previewStartSec;
-        } catch {}
-      };
-      bgm.addEventListener('loadedmetadata', seekPreview, { once: true });
-      bgm.addEventListener('timeupdate', () => {
-        if (bgm.currentTime >= previewStartSec + 28) {
-          try { bgm.currentTime = previewStartSec; } catch {}
-        }
-      });
-    }
-    audioState.bgmEl = bgm;
+    sharedBgmEl.pause();
+    sharedBgmPreviewStart = previewStartSec;
+    sharedBgmEl.loop = previewStartSec <= 0;
+    sharedBgmEl.volume = previewStartSec > 0 ? 0.48 : 0.36;
+    sharedBgmEl.src = src;
+    sharedBgmEl.load();
     audioState.currentBgmKey = bgmKey;
     if (audioState.unlocked) {
-      void bgm.play().catch(() => {});
+      void sharedBgmEl.play().catch(() => {});
     }
   }
 
   function unlockAudio() {
-    ensureSeContext();
-    if (audioState.unlocked) return;
-    audioState.unlocked = true;
-    syncBgmForScreen(screen);
+    const ctx = ensureSeContext();
+    if (ctx && ctx.state !== 'running') {
+      void ctx.resume().then(() => kickSilentAudioBuffer(ctx)).catch(() => {});
+    } else if (!audioState.unlocked && ctx) {
+      kickSilentAudioBuffer(ctx);
+    }
+    if (!audioState.unlocked) {
+      audioState.unlocked = true;
+      syncBgmForScreen(screen);
+    } else if (audioState.enabled && sharedBgmEl.paused && audioState.currentBgmKey) {
+      void sharedBgmEl.play().catch(() => {});
+    }
   }
 
   document.addEventListener('pointerdown', unlockAudio, { passive: true });
@@ -433,10 +512,16 @@
   const hideButton = $('story-hide');
   const modePill = $('story-mode-pill');
 
+  function blurDialogFocus(dlg) {
+    if (dlg && document.activeElement && dlg.contains(document.activeElement) && !isEditableEl(document.activeElement)) {
+      document.activeElement.blur();
+    }
+  }
   function openModalEl(dlg) {
     if (!dlg) return;
     dlg.hidden = false;
     if (typeof dlg.showModal === 'function' && !dlg.open) dlg.showModal();
+    blurDialogFocus(dlg);
   }
   function closeModalEl(dlg) {
     if (!dlg) return;
@@ -604,10 +689,10 @@
   function syncModePill() {
     if (!modePill) return;
     if (fastForward) {
-      modePill.textContent = '▶▶ 快进';
+      modePill.textContent = '快进';
       modePill.hidden = false;
     } else if (autoplay) {
-      modePill.textContent = '▶ AUTO';
+      modePill.textContent = 'AUTO';
       modePill.hidden = false;
     } else {
       modePill.hidden = true;
@@ -1218,14 +1303,20 @@
   });
 
   const noteField = $('rhythm-notes');
-  const noteLayer = $('rhythm-note-layer');
-  const guideSvg = $('rhythm-guide-svg');
-  const holdSvg = $('rhythm-hold-svg');
+  const rhythmCanvas = $('rhythm-canvas');
+  const rhythmCtx = rhythmCanvas?.getContext('2d') || null;
+  let canvasW = 1280;
+  let canvasH = 720;
+  let canvasDpr = 1;
+  let canvasClipTopPct = 64 / 560 * 100;
+  const fxBursts = [];
+  const fxRings = [];
+  const fxSparks = [];
+  const fxLaneFlashes = [];
   const laneSvg = document.querySelector('.pjsk-lane-svg');
   const laneGroup4k = $('lane-group-4k');
   const laneGroup12k = $('lane-group-12k');
   const touchSurfaceEl = $('rhythm-touch-surface');
-  const fxLayer = $('live-fx-layer');
   const judgeImg = $('rhythm-judge-img');
   const timingImg = $('rhythm-timing-img');
   const comboWrap = $('rhythm-combo-wrap');
@@ -2188,24 +2279,20 @@
       btn.setAttribute('aria-checked', String(isActive));
     }
 
-    // Unlock conditions panel & difficulty lock banner
-    const unlockPanel = $('ss-unlock-panel');
-    if (unlockPanel) {
-      unlockPanel.hidden = activeSongId !== 'you_and_aizu';
-      const setUnlockRow = (rowId, stateId, unlocked) => {
-        if ($(rowId)) $(rowId).classList.toggle('is-unlocked', unlocked);
-        if ($(stateId)) $(stateId).textContent = unlocked ? '已解锁' : '未解锁';
-      };
-      setUnlockRow('unlock-row-hope', 'unlock-state-hope', unlockState.hopeUnlocked);
-      setUnlockRow('unlock-row-adieu', 'unlock-state-adieu', unlockState.adieuUnlocked);
-      setUnlockRow('unlock-row-ep2', 'unlock-state-ep2', unlockState.ep2Unlocked);
-    }
-
+    // Show ONLY the first locked difficulty's unlock condition during difficulty selection
     const curDiffLocked = !isDiffUnlocked(songData.id, selectedDiff);
     const lockBanner = $('ss-diff-lock-banner');
     if (lockBanner) {
-      lockBanner.hidden = !curDiffLocked;
-      if (curDiffLocked) lockBanner.textContent = getDiffLockReason(songData.id, selectedDiff);
+      let firstLockedText = '';
+      if (songData.id === 'you_and_aizu') {
+        if (!unlockState.hopeUnlocked) {
+          firstLockedText = 'HOPE V 解锁条件：WISH 达成 ALL PERFECT';
+        } else if (!unlockState.adieuUnlocked) {
+          firstLockedText = 'ADIEU VII 解锁条件：HOPE 达成 BAD+MISS ≤ 10';
+        }
+      }
+      lockBanner.hidden = !firstLockedText;
+      if (firstLockedText) lockBanner.textContent = firstLockedText;
     }
     const confirmBtn = $('ss-confirm-btn');
     if (confirmBtn) {
@@ -2263,17 +2350,25 @@
     A: 'pjsk/live/rank_a.png',
     S: 'pjsk/live/rank_s.png',
   };
+  const spriteImgs = {};
+  const spriteSources = {
+    tap: 'pjsk/live/note_tap.png',
+    critical: 'pjsk/live/note_critical.png',
+    flick: 'pjsk/live/note_flick.png',
+    hold: 'pjsk/live/note_hold.png',
+    sync: 'pjsk/live/simultaneousline.png',
+    flare: 'pjsk/live/tap_flare.png',
+  };
+  for (const [k, src] of Object.entries(spriteSources)) {
+    const img = new Image();
+    img.src = src;
+    spriteImgs[k] = img;
+  }
   for (const src of [
     ...Object.values(judgeSprites),
     ...Object.values(rankSprites),
     'pjsk/live/judge_fast.png',
     'pjsk/live/judge_late.png',
-    'pjsk/live/note_tap.png',
-    'pjsk/live/note_critical.png',
-    'pjsk/live/note_flick.png',
-    'pjsk/live/note_hold.png',
-    'pjsk/live/simultaneousline.png',
-    'pjsk/live/tap_flare.png',
   ]) {
     const img = new Image();
     img.src = src;
@@ -2303,6 +2398,8 @@
   let songStartSeq = 0;
   const liveSongAudio = new Audio();
   liveSongAudio.preload = 'auto';
+  liveSongAudio.setAttribute('playsinline', '');
+  let liveSongPrimedUrl = '';
   let songAudioEl = null;
   let songAudioTimer = 0;
 
@@ -2328,6 +2425,32 @@
     return prom;
   }
 
+  function startHtmlSongFallback(url, seq) {
+    if (seq !== songStartSeq || !running || paused || !audioState.enabled) return;
+    const audio = liveSongAudio;
+    if (liveSongPrimedUrl !== url) {
+      audio.src = url;
+      audio.load();
+      liveSongPrimedUrl = url;
+    }
+    audio.muted = false;
+    audio.volume = 0.82;
+    songAudioEl = audio;
+    const curElapsed = performance.now() - startedAt;
+    const audioPosSec = (curElapsed - activeAudioLeadInMs) / 1000;
+    if (audioPosSec >= 0) {
+      try { audio.currentTime = audioPosSec; } catch {}
+      void audio.play().catch(() => {});
+    } else {
+      songAudioTimer = window.setTimeout(() => {
+        if (seq === songStartSeq && running && !paused && songAudioEl === audio) {
+          try { audio.currentTime = 0; } catch {}
+          void audio.play().catch(() => {});
+        }
+      }, Math.max(0, -audioPosSec * 1000));
+    }
+  }
+
   function startLiveSongAt(elapsedMs) {
     stopSongAudio();
     if (!songData.audioUrl || !audioState.enabled) return;
@@ -2336,7 +2459,9 @@
     const ctx = ensureSeContext();
     const launchBuffer = (buf) => {
       if (seq !== songStartSeq || !running || paused || !audioState.enabled || !ctx) return;
-      if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+      if (ctx.state !== 'running') {
+        void ctx.resume().catch(() => {});
+      }
       const curElapsed = performance.now() - startedAt;
       const audioPosSec = (curElapsed - activeAudioLeadInMs) / 1000;
       if (audioPosSec >= buf.duration - 0.05) return;
@@ -2344,7 +2469,7 @@
         const src = ctx.createBufferSource();
         const gain = ctx.createGain();
         src.buffer = buf;
-        gain.gain.value = 0.8;
+        gain.gain.value = 0.82;
         src.connect(gain);
         gain.connect(ctx.destination);
         const nowCtx = ctx.currentTime;
@@ -2360,7 +2485,7 @@
         songGainNode = gain;
         songClockActive = true;
       } catch {
-        // Fallback to HTMLAudio below if Web Audio fails
+        startHtmlSongFallback(url, seq);
       }
     };
 
@@ -2373,35 +2498,47 @@
       void preloadSongBuffer(url).then((buf) => {
         if (buf) {
           launchBuffer(buf);
-        } else if (seq === songStartSeq && running && !paused && audioState.enabled) {
-          // Rare fallback if decodeAudioData failed
-          const audio = liveSongAudio;
-          audio.src = url;
-          audio.muted = false;
-          audio.volume = 0.8;
-          songAudioEl = audio;
-          const curElapsed = performance.now() - startedAt;
-          const audioPosSec = (curElapsed - activeAudioLeadInMs) / 1000;
-          if (audioPosSec >= 0) {
-            try { audio.currentTime = audioPosSec; } catch {}
-            void audio.play().catch(() => {});
-          } else {
-            songAudioTimer = window.setTimeout(() => {
-              if (seq === songStartSeq && running && !paused && songAudioEl === audio) {
-                try { audio.currentTime = 0; } catch {}
-                void audio.play().catch(() => {});
-              }
-            }, Math.max(0, -audioPosSec * 1000));
-          }
+        } else {
+          startHtmlSongFallback(url, seq);
         }
       });
+    } else {
+      startHtmlSongFallback(url, seq);
     }
   }
 
   function primeLiveSongAudio() {
-    ensureSeContext();
+    const ctx = ensureSeContext();
+    if (ctx && ctx.state !== 'running') {
+      void ctx.resume().then(() => kickSilentAudioBuffer(ctx)).catch(() => {});
+    }
     if (songData.audioUrl && audioState.enabled) {
-      void preloadSongBuffer(songData.audioUrl);
+      const url = songData.audioUrl;
+      void preloadSongBuffer(url);
+      // Synchronously prime HTMLAudio inside the Play tap so iOS WebKit grants playback even if decodeAudioData falls back
+      if (!running) {
+        try {
+          if (liveSongPrimedUrl !== url) {
+            liveSongAudio.src = url;
+            liveSongAudio.load();
+            liveSongPrimedUrl = url;
+          }
+          liveSongAudio.muted = true;
+          const p = liveSongAudio.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              if (!running) {
+                liveSongAudio.pause();
+                liveSongAudio.currentTime = 0;
+              }
+              liveSongAudio.muted = false;
+            }).catch(() => { liveSongAudio.muted = false; });
+          } else {
+            liveSongAudio.pause();
+            liveSongAudio.muted = false;
+          }
+        } catch {}
+      }
     }
   }
   let running = false;
@@ -2450,12 +2587,7 @@
     const yTopPct = 64 / 560 * 100;
     const yJudgePct = 411.4 / 560 * 100;
     const maskTop = yTopPct + (yJudgePct - yTopPct) * (liveSettings.cover / 100);
-    const maskFade = Math.min(yJudgePct - 1, maskTop + 3.4);
-    if (noteField) {
-      noteField.style.setProperty('--note-mask-top', `${maskTop.toFixed(2)}%`);
-      noteField.style.setProperty('--note-mask-fade', `${maskFade.toFixed(2)}%`);
-    }
-    if (holdSvg) holdSvg.style.opacity = String(liveSettings.holdAlpha / 100);
+    canvasClipTopPct = maskTop;
     if (laneSvg) laneSvg.style.opacity = String(liveSettings.laneAlpha / 100);
     if (rhythmScreen) {
       const dim = Math.max(0.05, Math.min(0.92, 1 - liveSettings.bgBright / 100));
@@ -2507,6 +2639,7 @@
     if (!settingsDialog) return;
     settingsDialog.hidden = false;
     if (typeof settingsDialog.showModal === 'function' && !settingsDialog.open) settingsDialog.showModal();
+    blurDialogFocus(settingsDialog);
   }
 
   function closeImportModal() {
@@ -2528,6 +2661,7 @@
     if (!importDialog) return;
     importDialog.hidden = false;
     if (typeof importDialog.showModal === 'function' && !importDialog.open) importDialog.showModal();
+    blurDialogFocus(importDialog);
   }
 
   function renderPaddedDigits(el, value, digits) {
@@ -2731,25 +2865,10 @@
   }
 
   function triggerLaneFlash(lane, critical, w = 1) {
-    if (!is12kMode) {
-      const poly = laneFlashes[lane];
-      if (!poly) return;
-      poly.setAttribute('fill', critical ? 'url(#laneBeamGold)' : 'url(#laneBeamGrad)');
-      poly.classList.remove('flash-cyan', 'flash-gold');
-      void poly.getBoundingClientRect();
-      poly.classList.add(critical ? 'flash-gold' : 'flash-cyan');
-      return;
-    }
-    const zStart = Math.max(0, Math.min(5, Math.floor(lane / 2)));
-    const zEnd = Math.max(0, Math.min(5, Math.floor((lane + Math.max(0.1, w) - 0.01) / 2)));
-    for (let z = zStart; z <= zEnd; z += 1) {
-      const poly = laneFlashes12k[z];
-      if (!poly) continue;
-      poly.setAttribute('fill', critical ? 'url(#laneBeamGold)' : 'url(#laneBeamGrad)');
-      poly.classList.remove('flash-cyan', 'flash-gold');
-      void poly.getBoundingClientRect();
-      poly.classList.add(critical ? 'flash-gold' : 'flash-cyan');
-    }
+    // Pure Canvas lane flash (zero DOM/SVG reflow!)
+    const now = performance.now();
+    if (fxLaneFlashes.length > 24) fxLaneFlashes.shift();
+    fxLaneFlashes.push({ lane, w, critical: Boolean(critical), start: now, dur: 210 });
   }
 
   function triggerWhiteFlash() {
@@ -2759,76 +2878,75 @@
     whiteFlashEl.classList.add('is-flashing');
   }
 
+  let lastRenderedScore = -1;
+  let lastRenderedCombo = -1;
+  let lastRenderedLife = -1;
+  let lastRenderedRank = '';
+
   function rhythmValues(lastGain = 0, comboBumped = false) {
-    $('rhythm-score').textContent = String(score).padStart(7, '0');
-    const comboEl = $('rhythm-combo');
-    if (comboEl) {
-      comboEl.textContent = String(combo);
-      const stillAp = combo > 0 && judgeCounts.GREAT === 0 && judgeCounts.GOOD === 0 && judgeCounts.MISS === 0;
-      comboEl.classList.toggle('is-ap-glow', stillAp);
-      if (comboBumped && combo > 0) {
-        comboEl.classList.remove('pop');
-        void comboEl.offsetWidth;
-        comboEl.classList.add('pop');
+    if (score !== lastRenderedScore) {
+      lastRenderedScore = score;
+      $('rhythm-score').textContent = String(score).padStart(7, '0');
+      const pct = calcGaugePct(score);
+      if (scoreFill) scoreFill.style.width = `${pct.toFixed(1)}%`;
+      const rank = isBossChallengeActive() ? 'F' : calcScoreRank(score);
+      if (rank !== lastRenderedRank) {
+        lastRenderedRank = rank;
+        applyRankVisual(rank, rankImg, rankSs, null, rankF);
       }
     }
-    if (comboWrap) comboWrap.dataset.hasCombo = String(combo > 0);
-    const pct = calcGaugePct(score);
-    if (scoreFill) scoreFill.style.width = `${pct.toFixed(1)}%`;
-    const rank = isBossChallengeActive() ? 'F' : calcScoreRank(score);
-    applyRankVisual(rank, rankImg, rankSs, null, rankF);
-    if (lifeNumEl) lifeNumEl.textContent = String(life);
-    if (lifeFillEl) {
-      const lifePct = (life / Math.max(1, maxLife)) * 100;
-      lifeFillEl.style.width = `${Math.max(0, Math.min(100, lifePct))}%`;
-      const wantSrc = life <= maxLife * 0.25 ? 'pjsk/live/bar_life_rd.png' : 'pjsk/live/bar_life_gn.png';
-      if (!lifeFillEl.src.endsWith(wantSrc)) lifeFillEl.src = wantSrc;
+    if (combo !== lastRenderedCombo) {
+      lastRenderedCombo = combo;
+      const comboEl = $('rhythm-combo');
+      if (comboEl) {
+        comboEl.textContent = String(combo);
+        const stillAp = combo > 0 && judgeCounts.GREAT === 0 && judgeCounts.GOOD === 0 && judgeCounts.MISS === 0;
+        comboEl.classList.toggle('is-ap-glow', stillAp);
+      }
+      if (comboWrap) comboWrap.dataset.hasCombo = String(combo > 0);
+    }
+    if (life !== lastRenderedLife) {
+      lastRenderedLife = life;
+      if (lifeNumEl) lifeNumEl.textContent = String(life);
+      if (lifeFillEl) {
+        const lifePct = (life / Math.max(1, maxLife)) * 100;
+        lifeFillEl.style.width = `${Math.max(0, Math.min(100, lifePct))}%`;
+        const wantSrc = life <= maxLife * 0.25 ? 'pjsk/live/bar_life_rd.png' : 'pjsk/live/bar_life_gn.png';
+        if (!lifeFillEl.src.endsWith(wantSrc)) lifeFillEl.src = wantSrc;
+      }
     }
     if (lastGain > 0 && scoreGainEl) {
       scoreGainEl.textContent = `+${lastGain}`;
       scoreGainEl.classList.add('show');
       window.clearTimeout(gainTimer);
-      gainTimer = window.setTimeout(() => scoreGainEl.classList.remove('show'), 450);
+      gainTimer = window.setTimeout(() => scoreGainEl.classList.remove('show'), 420);
     }
   }
 
   function spawnTapBurst(lane, critical, subtle = false, w = 1) {
-    if (!fxLayer) return;
+    const now = performance.now();
     const cx = 50 + ((lane + w * 0.5) / activeLaneCount - 0.5) * laneGeo.wJudge;
-    const fx = document.createElement('img');
-    fx.src = 'pjsk/live/tap_flare.png';
-    fx.alt = '';
-    fx.className = `tap-burst ${critical ? 'critical' : 'cyan'}`;
-    fx.style.left = `${cx}%`;
-    fx.style.top = `${laneGeo.yJudge}%`;
-    if (subtle) fx.style.width = '9%';
-    fxLayer.append(fx);
-    fx.addEventListener('animationend', () => fx.remove(), { once: true });
-    window.setTimeout(() => fx.remove(), 350);
+    if (fxBursts.length > 28) fxBursts.shift();
+    fxBursts.push({ cx, cy: laneGeo.yJudge, start: now, dur: 250, critical: Boolean(critical), subtle });
 
     if (!subtle) {
-      // Iconic PJSK expanding rotated diamond shockwave ring (fumen.MP4 f_70 & f_74!)
-      const ring = document.createElement('span');
-      ring.className = `tap-ring${critical ? ' critical' : ''}`;
-      ring.style.left = `${cx}%`;
-      ring.style.top = `${laneGeo.yJudge}%`;
-      fxLayer.append(ring);
-      ring.addEventListener('animationend', () => ring.remove(), { once: true });
-      window.setTimeout(() => ring.remove(), 340);
+      if (fxRings.length > 20) fxRings.shift();
+      fxRings.push({ cx, cy: laneGeo.yJudge, start: now, dur: 270, critical: Boolean(critical) });
       triggerLaneFlash(lane, critical, w);
     }
 
-    const sparkCount = subtle ? 3 : 5;
+    const sparkCount = subtle ? 2 : 5;
     for (let k = 0; k < sparkCount; k += 1) {
-      const sp = document.createElement('span');
-      sp.className = `tap-spark${critical ? ' critical' : ''}`;
-      sp.style.left = `${cx + (Math.random() - 0.5) * 8}%`;
-      sp.style.top = `${laneGeo.yJudge}%`;
-      sp.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 90)}px`);
-      sp.style.setProperty('--dy', `${-Math.round(36 + Math.random() * 78)}px`);
-      fxLayer.append(sp);
-      sp.addEventListener('animationend', () => sp.remove(), { once: true });
-      window.setTimeout(() => sp.remove(), 480);
+      if (fxSparks.length >= 56) fxSparks.shift();
+      fxSparks.push({
+        cx: cx + (Math.random() - 0.5) * 6,
+        cy: laneGeo.yJudge,
+        dx: (Math.random() - 0.5) * 7.5,
+        dy: -(5.5 + Math.random() * 11),
+        start: now,
+        dur: 360,
+        critical: Boolean(critical),
+      });
     }
   }
 
@@ -2911,6 +3029,7 @@
     if (pauseDialog) {
       pauseDialog.hidden = false;
       if (typeof pauseDialog.showModal === 'function' && !pauseDialog.open) pauseDialog.showModal();
+      blurDialogFocus(pauseDialog);
     }
   }
 
@@ -2933,6 +3052,7 @@
     if (!retryDialog) return;
     retryDialog.hidden = false;
     if (typeof retryDialog.showModal === 'function' && !retryDialog.open) retryDialog.showModal();
+    blurDialogFocus(retryDialog);
   }
 
   function cancelResumeCountdown() {
@@ -3025,10 +3145,11 @@
     notes.splice(0);
     guides.splice(0);
     syncBars.splice(0);
-    if (noteLayer) noteLayer.replaceChildren();
-    if (guideSvg) guideSvg.replaceChildren();
-    if (holdSvg) holdSvg.replaceChildren();
-    if (fxLayer) fxLayer.replaceChildren();
+    fxBursts.length = 0;
+    fxRings.length = 0;
+    fxSparks.length = 0;
+    fxLaneFlashes.length = 0;
+    if (rhythmCtx) rhythmCtx.clearRect(0, 0, canvasW, canvasH);
     clearJudgeSprite();
     if (endBanner) endBanner.hidden = true;
     if (clearScreen) clearScreen.hidden = true;
@@ -3191,9 +3312,30 @@
     return bar;
   }
 
+  function resizeRhythmCanvas() {
+    if (!rhythmCanvas || !noteField) return;
+    const rect = noteField.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    canvasDpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvasW = Math.round(rect.width * canvasDpr);
+    canvasH = Math.round(rect.height * canvasDpr);
+    if (rhythmCanvas.width !== canvasW || rhythmCanvas.height !== canvasH) {
+      rhythmCanvas.width = canvasW;
+      rhythmCanvas.height = canvasH;
+    }
+  }
+  window.addEventListener('resize', () => {
+    if (screen === 'rhythm') resizeRhythmCanvas();
+  });
+
   function beginRhythm() {
     stopRhythm();
     applyLiveSettings();
+    resizeRhythmCanvas();
+    lastRenderedScore = -1;
+    lastRenderedCombo = -1;
+    lastRenderedLife = -1;
+    lastRenderedRank = '';
     const diff = getActiveDiff();
     autoLiveRun = Boolean(autoLiveEnabled && isAutoAllowedForChart(songData.id, diff.id));
     const autoBadge = $('live-auto-badge');
@@ -3361,21 +3503,29 @@
     frameId = requestAnimationFrame(drawRhythm);
   }
 
+  let lastJudgeSprite = '';
+  let lastTimingSprite = '';
+
   function showJudgement(label, now, timingOffset = 0) {
     judgement = label;
     judgementExpiresAt = now + 520;
     if (judgeImg && judgeSprites[label]) {
-      judgeImg.src = judgeSprites[label];
-      judgeImg.hidden = false;
-      judgeImg.style.animation = 'none';
-      void judgeImg.offsetWidth;
-      judgeImg.style.animation = '';
+      const want = judgeSprites[label];
+      if (lastJudgeSprite !== want) {
+        lastJudgeSprite = want;
+        judgeImg.src = want;
+      }
+      if (judgeImg.hidden) judgeImg.hidden = false;
     }
     if (timingImg) {
       if (liveSettings.showFastLate && (label === 'GREAT' || label === 'GOOD') && Math.abs(timingOffset) > 12) {
-        timingImg.src = timingOffset > 0 ? 'pjsk/live/judge_fast.png' : 'pjsk/live/judge_late.png';
-        timingImg.hidden = false;
-      } else {
+        const wantT = timingOffset > 0 ? 'pjsk/live/judge_fast.png' : 'pjsk/live/judge_late.png';
+        if (lastTimingSprite !== wantT) {
+          lastTimingSprite = wantT;
+          timingImg.src = wantT;
+        }
+        if (timingImg.hidden) timingImg.hidden = false;
+      } else if (!timingImg.hidden) {
         timingImg.hidden = true;
       }
     }
@@ -3438,25 +3588,135 @@
     return `${leftPts.join(' ')} ${rightPts.join(' ')}`;
   }
 
-  function cleanupNoteNodes(note) {
-    note.node?.remove();
-    note.node = null;
-    note.arrowNode?.remove();
-    note.arrowNode = null;
-    note.tailNode?.remove();
-    note.tailNode = null;
-    note.tailArrowNode?.remove();
-    note.tailArrowNode = null;
-    note.ribbonNode?.remove();
-    note.ribbonNode = null;
-    note.haloNode?.remove();
-    note.haloNode = null;
-    if (note.ticks) {
-      for (const tk of note.ticks) {
-        tk.node?.remove();
-        tk.node = null;
-      }
+  function cleanupNoteNodes() {
+    // No-op in high-FPS Canvas mode (zero per-note DOM elements!)
+  }
+
+  function drawCanvasNoteSprite(ctx, img, cxPct, yPct, wPct, hPct, cw, ch) {
+    if (!img || !img.complete || !img.naturalWidth) return;
+    const w = (wPct / 100) * cw;
+    const h = (hPct / 100) * ch;
+    const x = (cxPct / 100) * cw - w * 0.5;
+    const y = (yPct / 100) * ch - h * 0.5;
+    ctx.drawImage(img, x, y, w, h);
+  }
+
+  function drawCanvasTraceBar(ctx, critical, cxPct, yPct, wPct, hPct, cw, ch) {
+    const w = (wPct / 100) * cw;
+    const h = Math.max(3, (hPct / 100) * ch);
+    const cx = (cxPct / 100) * cw;
+    const cy = (yPct / 100) * ch;
+    const r = h * 0.5;
+    const x0 = cx - w * 0.5;
+    const y0 = cy - h * 0.5;
+    ctx.save();
+    ctx.fillStyle = critical ? '#ffe066' : '#6ef4dc';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(1.2, canvasDpr * 1.1);
+    ctx.beginPath();
+    ctx.moveTo(x0 + r, y0);
+    ctx.lineTo(x0 + w - r, y0);
+    ctx.arc(x0 + w - r, cy, r, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.lineTo(x0 + r, y0 + h);
+    ctx.arc(x0 + r, cy, r, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    const gs = h * 0.82;
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.PI * 0.25);
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = critical ? '#ffcc33' : '#4ef0d4';
+    ctx.lineWidth = Math.max(1.2, canvasDpr * 1.2);
+    ctx.fillRect(-gs * 0.5, -gs * 0.5, gs, gs);
+    ctx.strokeRect(-gs * 0.5, -gs * 0.5, gs, gs);
+    ctx.restore();
+  }
+
+  function drawCanvasFlickArrow(ctx, dir, critical, cxPct, yPct, s, cw, ch) {
+    const aw = (Math.max(1.8, s * 5.2) / 100) * cw;
+    const ah = aw * 0.72;
+    const cx = (cxPct / 100) * cw;
+    const cy = ((yPct - s * 1.4) / 100) * ch - ah * 0.5;
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (dir === 'left') ctx.rotate(-0.42);
+    else if (dir === 'right') ctx.rotate(0.42);
+    ctx.fillStyle = critical ? '#ffe46b' : '#ff52a8';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(1.4, canvasDpr * 1.3);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-aw * 0.42, ah * 0.36);
+    ctx.lineTo(0, -ah * 0.42);
+    ctx.lineTo(aw * 0.42, ah * 0.36);
+    ctx.lineTo(aw * 0.2, ah * 0.36);
+    ctx.lineTo(0, -ah * 0.04);
+    ctx.lineTo(-aw * 0.2, ah * 0.36);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCanvasCurvedRibbon(ctx, points, nowPos, tHead, tTail, steps, padRatio, cw, ch, fill, stroke, lineW) {
+    const t0 = Math.min(tHead, tTail);
+    const t1 = Math.max(tHead, tTail);
+    const leftX = [];
+    const leftY = [];
+    const rightX = [];
+    const rightY = [];
+    for (let i = 0; i <= steps; i += 1) {
+      const t = t0 + (t1 - t0) * (i / steps);
+      const vis = Math.max(0, Math.min(timing.lead, scrollPosAt(t) - nowPos));
+      const { s, yPct, trackW } = projectNote(vis);
+      const y = (yPct / 100) * ch;
+      const sp = samplePathAt(points, t);
+      const pad = (trackW / activeLaneCount) * padRatio;
+      const xLPct = 50 + (sp.lane / activeLaneCount - 0.5) * trackW + pad;
+      const xRPct = 50 + ((sp.lane + sp.w) / activeLaneCount - 0.5) * trackW - pad;
+      leftX.push((xLPct / 100) * cw);
+      leftY.push(y);
+      rightX.push((xRPct / 100) * cw);
+      rightY.push(y);
     }
+    ctx.beginPath();
+    ctx.moveTo(leftX[0], leftY[0]);
+    for (let i = 1; i <= steps; i += 1) ctx.lineTo(leftX[i], leftY[i]);
+    for (let i = steps; i >= 0; i -= 1) ctx.lineTo(rightX[i], rightY[i]);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineW * canvasDpr;
+      ctx.stroke();
+    }
+  }
+
+  function drawCanvas4kRibbon(ctx, lane, sHead, sTail, cw, ch, fill, stroke) {
+    const yHead = ((laneGeo.yVanish + sHead * (laneGeo.yJudge - laneGeo.yVanish)) / 100) * ch;
+    const yTail = ((laneGeo.yVanish + sTail * (laneGeo.yJudge - laneGeo.yVanish)) / 100) * ch;
+    const wHead = (sHead * laneGeo.wJudge / 100) * cw;
+    const wTail = (sTail * laneGeo.wJudge / 100) * cw;
+    const padH = (wHead / 4) * 0.08;
+    const padT = (wTail / 4) * 0.08;
+    const halfW = cw * 0.5;
+    const xHL = halfW + (lane / 4 - 0.5) * wHead + padH;
+    const xHR = halfW + ((lane + 1) / 4 - 0.5) * wHead - padH;
+    const xTL = halfW + (lane / 4 - 0.5) * wTail + padT;
+    const xTR = halfW + ((lane + 1) / 4 - 0.5) * wTail - padT;
+    ctx.beginPath();
+    ctx.moveTo(xTL, yTail);
+    ctx.lineTo(xTR, yTail);
+    ctx.lineTo(xHR, yHead);
+    ctx.lineTo(xHL, yHead);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.6 * canvasDpr;
+    ctx.stroke();
   }
 
   // Exact PJSK Hold End release window (Image 9 bottom row: asymmetric early/late, no BAD)
@@ -3559,61 +3819,86 @@
       nextBeat = (beatIndex + 1) * timing.beat;
     }
 
-    // 0. Render purely visual PJSK Guide Ribbons (ch9 in 12K SUS charts)
-    if (guideSvg && guides.length) {
-      for (const g of guides) {
-        const visStart = g.pos - nowPos;
-        const visEnd = g.endPos - nowPos;
-        if (visStart <= timing.lead && visEnd >= -60) {
-          if (!g.node) {
-            g.node = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-            g.node.setAttribute('fill', g.critical ? 'rgba(255, 226, 118, 0.42)' : 'rgba(116, 248, 224, 0.36)');
-            g.node.setAttribute('stroke', g.critical ? 'rgba(255, 240, 175, 0.65)' : 'rgba(180, 255, 242, 0.55)');
-            g.node.setAttribute('stroke-width', '1.4');
-            guideSvg.append(g.node);
+    const ctx = rhythmCtx;
+    const cw = canvasW;
+    const ch = canvasH;
+    if (ctx) {
+      ctx.clearRect(0, 0, cw, ch);
+
+      // Draw lane hit flashes along trapezoid highway (zero DOM/SVG mutation!)
+      if (fxLaneFlashes.length) {
+        const yTopPx = (laneGeo.yTop / 100) * ch;
+        const yBotPx = ch;
+        const sBot = (100 - laneGeo.yVanish) / (laneGeo.yJudge - laneGeo.yVanish);
+        const wTopPx = (laneGeo.wTop / 100) * cw;
+        const wBotPx = (sBot * laneGeo.wJudge / 100) * cw;
+        const halfW = cw * 0.5;
+        for (let f = fxLaneFlashes.length - 1; f >= 0; f -= 1) {
+          const fl = fxLaneFlashes[f];
+          const p = (now - fl.start) / fl.dur;
+          if (p >= 1) {
+            fxLaneFlashes.splice(f, 1);
+            continue;
           }
-          const tH = Math.max(g.at, elapsed);
-          const tT = Math.min(g.endAt, elapsed + timing.lead);
-          if (tT > tH) {
-            g.node.setAttribute('points', buildCurvedPathPolygon(g.points, nowPos, tH, tT, 10, 0.01));
+          const alpha = (1 - p) * 0.44;
+          const l0 = fl.lane / activeLaneCount - 0.5;
+          const l1 = (fl.lane + (fl.w || 1)) / activeLaneCount - 0.5;
+          const grad = ctx.createLinearGradient(0, yTopPx, 0, yBotPx);
+          if (fl.critical) {
+            grad.addColorStop(0, `rgba(255, 224, 112, 0)`);
+            grad.addColorStop(0.65, `rgba(255, 224, 112, ${(alpha * 0.85).toFixed(3)})`);
+            grad.addColorStop(1, `rgba(255, 240, 176, ${alpha.toFixed(3)})`);
+          } else {
+            grad.addColorStop(0, `rgba(116, 248, 232, 0)`);
+            grad.addColorStop(0.65, `rgba(116, 248, 232, ${(alpha * 0.85).toFixed(3)})`);
+            grad.addColorStop(1, `rgba(190, 255, 248, ${alpha.toFixed(3)})`);
           }
-        } else if (g.node) {
-          g.node.remove();
-          g.node = null;
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(halfW + l0 * wTopPx, yTopPx);
+          ctx.lineTo(halfW + l1 * wTopPx, yTopPx);
+          ctx.lineTo(halfW + l1 * wBotPx, yBotPx);
+          ctx.lineTo(halfW + l0 * wBotPx, yBotPx);
+          ctx.closePath();
+          ctx.fill();
         }
+      }
+
+      // Clip notes/holds/guides/sync-lines cleanly by Upper Hidden setting
+      ctx.save();
+      const clipY = (canvasClipTopPct / 100) * ch;
+      ctx.beginPath();
+      ctx.rect(0, clipY, cw, ch - clipY);
+      ctx.clip();
+
+      // 0. Render purely visual PJSK Guide Ribbons (ch9 in 12K SUS charts)
+      if (guides.length) {
+        ctx.save();
+        ctx.globalAlpha = 0.48;
+        for (const g of guides) {
+          const visStart = g.pos - nowPos;
+          const visEnd = g.endPos - nowPos;
+          if (visStart <= timing.lead && visEnd >= -60) {
+            const tH = Math.max(g.at, elapsed);
+            const tT = Math.min(g.endAt, elapsed + timing.lead);
+            if (tT > tH) {
+              drawCanvasCurvedRibbon(
+                ctx, g.points, nowPos, tH, tT, 8, 0.01, cw, ch,
+                g.critical ? 'rgba(255, 226, 118, 0.42)' : 'rgba(116, 248, 224, 0.36)',
+                g.critical ? 'rgba(255, 240, 175, 0.65)' : 'rgba(180, 255, 242, 0.55)',
+                1.2,
+              );
+            }
+          }
+        }
+        ctx.restore();
       }
     }
 
-    while (activeBarCursor < syncBars.length && (syncBars[activeBarCursor].at - elapsed < -timing.normalGood && !syncBars[activeBarCursor].node)) {
-      activeBarCursor += 1;
-    }
-    for (let i = activeBarCursor; i < syncBars.length; i += 1) {
-      const bar = syncBars[i];
-      const delta = bar.at - elapsed;
-      const visDelta = bar.pos - nowPos;
-      if (!hasNegativeSv && visDelta > timing.lead) break;
-      const alive = bar.notes.some((n) => !n.resolved && n.headState === 'pending');
-      if (!alive || delta < -timing.normalGood || visDelta > timing.lead) {
-        if (bar.node) { bar.node.remove(); bar.node = null; }
-      } else {
-        if (!bar.node && noteLayer) {
-          bar.node = document.createElement('img');
-          bar.node.src = 'pjsk/live/simultaneousline.png';
-          bar.node.className = 'pjsk-sync-line';
-          bar.node.alt = '';
-          noteLayer.append(bar.node);
-        }
-        if (bar.node) {
-          const { s, yPct, trackW } = projectNote(visDelta);
-          const leftCenter = 50 + (bar.minCenter - 0.5) * trackW;
-          const rightCenter = 50 + (bar.maxCenter - 0.5) * trackW;
-          bar.node.style.top = `${yPct}%`;
-          bar.node.style.left = `${leftCenter}%`;
-          bar.node.style.width = `${rightCenter - leftCenter}%`;
-          bar.node.style.height = `${Math.max(1.5, s * 5.5)}px`;
-        }
-      }
-    }
+    // 1. Update game logic & collect visible holds + single notes for layered drawing
+    const visibleHolds = [];
+    const visibleSingles = [];
+    const activeHalos = [];
 
     while (activeNoteCursor < notes.length && notes[activeNoteCursor].resolved) {
       activeNoteCursor += 1;
@@ -3660,18 +3945,19 @@
         // 1. Hold Head miss -> do NOT kill the hold! Keep ribbon/ticks/tail active for mid-hold catch!
         if (note.headState === 'pending' && deltaHead < -timing.normalGood) {
           note.headState = 'missed';
-          note.node?.remove();
-          note.node = null;
           nextNotePoints('MISS');
           combo = 0;
           judgeCounts.MISS += 1;
           life = Math.max(0, life - getLifePenalty('MISS'));
           rhythmValues();
           showJudgement('MISS', now, 0);
-          if (checkBossLifeFail()) return;
+          if (checkBossLifeFail()) {
+            if (ctx) ctx.restore();
+            return;
+          }
         }
 
-        // 2. Active Hold Body & Mid-Hold Catch-Up (follows curved 12K span dynamically!)
+        // 2. Active Hold Body & Mid-Hold Catch-Up
         if (note.headState !== 'pending') {
           if (pressedNow) {
             if (!note.holding) {
@@ -3690,13 +3976,11 @@
             note.holding = false;
           }
 
-          // 3. Intermediate Hold Ticks (count as notes/combo/score!)
+          // 3. Intermediate Hold Ticks
           for (const tk of note.ticks) {
             if (tk.resolved) continue;
             if (elapsed >= tk.at) {
               tk.resolved = true;
-              tk.node?.remove();
-              tk.node = null;
               const caughtTick = isSpanPressed(tk.lane, tk.w) || pressedNow || (now - note.lastHeldAt <= 55);
               if (caughtTick) {
                 const pts = nextNotePoints('PERFECT');
@@ -3716,17 +4000,19 @@
                 life = Math.max(0, life - getLifePenalty('MISS', true));
                 rhythmValues();
                 showJudgement('MISS', now, 0);
-                if (checkBossLifeFail()) return;
+                if (checkBossLifeFail()) {
+                  if (ctx) ctx.restore();
+                  return;
+                }
               }
             }
           }
 
-          // 4. Hold Tail Completion: NO tail release judgement (去掉尾判) for regular holds!
+          // 4. Hold Tail Completion (NO tail release judgement on regular holds!)
           if (!note.tailFlick) {
             if (deltaTail <= 0) {
               note.resolved = true;
               note.holding = false;
-              cleanupNoteNodes(note);
               if (pressedNow) {
                 const endPt = note.points ? note.points[note.points.length - 1] : { lane: note.lane, w: note.w || 1 };
                 spawnTapBurst(endPt.lane, Boolean(note.tailCritical || note.critical), true, endPt.w);
@@ -3738,169 +4024,22 @@
             resolveHoldTail(note, now, 'PERFECT', 0);
             continue;
           } else if (deltaTail < -timing.holdEndLateGood) {
-            // Explicit 12K flick-tail expiry
             resolveHoldTail(note, now, 'MISS', deltaTail);
             continue;
           }
 
-          // Periodic sparks while actively held
           if (note.holding && now - note.lastSparkAt > 155) {
             note.lastSparkAt = now;
             spawnTapBurst(curSpan.lane, note.critical, true, curSpan.w);
           }
         }
 
-        // 5. Render Hold / Slide Ribbon (straight 4K OR smooth curved variable-width 12K!)
-        const clampedHeadVis = note.headState !== 'pending' ? 0 : visHeadRaw;
-        const headProj = note.headState !== 'pending'
-          ? { s: 1.0, yPct: laneGeo.yJudge, trackW: laneGeo.wJudge }
-          : projectNote(clampedHeadVis);
-        const tailProj = visTail <= timing.lead
-          ? projectNote(Math.max(0, visTail))
-          : { s: laneGeo.r, yPct: laneGeo.yTop, trackW: laneGeo.wTop };
-
-        if (holdSvg) {
-          if (!note.ribbonNode) {
-            note.ribbonNode = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-            note.ribbonNode.setAttribute('stroke-width', '2.2');
-            holdSvg.append(note.ribbonNode);
-          }
-          if (is12kMode && note.points) {
-            const tH = note.headState !== 'pending' ? Math.max(note.at, elapsed) : note.at;
-            const tT = Math.min(note.endAt, elapsed + timing.lead);
-            note.ribbonNode.setAttribute('points', buildCurvedPathPolygon(note.points, nowPos, tH, Math.max(tH + 1, tT), 10, 0.03));
-          } else {
-            const sH = Math.min(1.18, Math.max(laneGeo.r, headProj.s));
-            const sT = Math.min(sH, Math.max(laneGeo.r, tailProj.s));
-            note.ribbonNode.setAttribute('points', buildHoldRibbonPoints(note.lane, sH, sT));
-          }
-          if (note.critical) {
-            if (note.holding) {
-              note.ribbonNode.setAttribute('fill', 'rgba(255, 232, 118, 0.88)');
-              note.ribbonNode.setAttribute('stroke', 'rgba(255, 250, 210, 0.98)');
-            } else if (note.headState !== 'pending') {
-              note.ribbonNode.setAttribute('fill', 'rgba(156, 144, 112, 0.36)');
-              note.ribbonNode.setAttribute('stroke', 'rgba(204, 192, 152, 0.5)');
-            } else {
-              note.ribbonNode.setAttribute('fill', 'rgba(255, 214, 78, 0.74)');
-              note.ribbonNode.setAttribute('stroke', 'rgba(255, 242, 180, 0.94)');
-            }
-          } else if (note.holding) {
-            note.ribbonNode.setAttribute('fill', 'rgba(118, 255, 222, 0.86)');
-            note.ribbonNode.setAttribute('stroke', 'rgba(220, 255, 246, 0.96)');
-          } else if (note.headState !== 'pending') {
-            note.ribbonNode.setAttribute('fill', 'rgba(120, 136, 156, 0.36)');
-            note.ribbonNode.setAttribute('stroke', 'rgba(175, 190, 210, 0.5)');
-          } else {
-            note.ribbonNode.setAttribute('fill', 'rgba(84, 245, 198, 0.72)');
-            note.ribbonNode.setAttribute('stroke', 'rgba(186, 255, 236, 0.94)');
-          }
-        }
-
-        // Continuous glowing aura at judge line while holding
-        if (note.holding && fxLayer) {
-          if (!note.haloNode) {
-            note.haloNode = document.createElement('span');
-            note.haloNode.className = 'hold-active-halo';
-            fxLayer.append(note.haloNode);
-          }
-          const cx = 50 + ((curSpan.lane + curSpan.w * 0.5) / activeLaneCount - 0.5) * laneGeo.wJudge;
-          note.haloNode.style.left = `${cx}%`;
-          note.haloNode.style.top = `${laneGeo.yJudge}%`;
-        } else if (note.haloNode) {
-          note.haloNode.remove();
-          note.haloNode = null;
-        }
-
-        // Head cap
-        if (note.headState === 'pending' || note.holding) {
-          if (!note.node && noteLayer) {
-            if (note.headTrace) {
-              note.node = createTraceBarEl(note.critical);
-            } else {
-              note.node = document.createElement('img');
-              note.node.src = note.critical ? 'pjsk/live/note_critical.png' : 'pjsk/live/note_hold.png';
-              note.node.className = 'pjsk-note-sprite';
-              note.node.alt = '';
-            }
-            noteLayer.append(note.node);
-          }
-          if (note.node) {
-            const sp = note.holding ? curSpan : { lane: note.lane, w: note.w || 1 };
-            const wPct = (sp.w / activeLaneCount) * headProj.trackW * (is12kMode ? 1.05 : 1.18);
-            const cx = 50 + ((sp.lane + sp.w * 0.5) / activeLaneCount - 0.5) * headProj.trackW;
-            note.node.style.top = `${headProj.yPct}%`;
-            note.node.style.left = `${cx}%`;
-            note.node.style.width = `${wPct}%`;
-            note.node.style.height = `${Math.max(1.6, headProj.s * (note.headTrace ? 4.0 : 11.8))}%`;
-          }
-        } else if (note.node) {
-          note.node.remove();
-          note.node = null;
-        }
-
-        // Intermediate tick diamonds riding down the hold body
-        for (const tk of note.ticks) {
-          if (tk.resolved) continue;
-          const visTk = tk.pos - nowPos;
-          if (visTk <= timing.lead && visTk >= -40) {
-            if (!tk.node && noteLayer) {
-              tk.node = document.createElement('span');
-              tk.node.className = 'hold-tick-dot';
-              noteLayer.append(tk.node);
-            }
-            if (tk.node) {
-              const { s, yPct, trackW } = projectNote(Math.max(0, visTk));
-              const cx = 50 + ((tk.lane + tk.w * 0.5) / activeLaneCount - 0.5) * trackW;
-              const szPct = Math.max(0.45, s * 1.25);
-              tk.node.style.top = `${yPct}%`;
-              tk.node.style.left = `${cx}%`;
-              tk.node.style.width = `${szPct}%`;
-              tk.node.style.height = 'auto';
-            }
-          } else if (tk.node) {
-            tk.node.remove();
-            tk.node = null;
-          }
-        }
-
-        // Tail cap once visible (supports normal hold tail, critical tail, trace tail, and flick tail!)
-        if (visTail <= timing.lead) {
-          if (!note.tailNode && noteLayer) {
-            if (note.tailTrace) {
-              note.tailNode = createTraceBarEl(note.tailCritical);
-            } else {
-              note.tailNode = document.createElement('img');
-              note.tailNode.src = note.tailFlick
-                ? (note.tailCritical ? 'pjsk/live/note_critical.png' : 'pjsk/live/note_flick.png')
-                : (note.tailCritical ? 'pjsk/live/note_critical.png' : 'pjsk/live/note_hold.png');
-              note.tailNode.className = 'pjsk-note-sprite';
-              note.tailNode.alt = '';
-            }
-            noteLayer.append(note.tailNode);
-          }
-          const wPct = (tailSpan.w / activeLaneCount) * tailProj.trackW * (is12kMode ? 1.05 : 1.18);
-          const cx = 50 + ((tailSpan.lane + tailSpan.w * 0.5) / activeLaneCount - 0.5) * tailProj.trackW;
-          if (note.tailNode) {
-            note.tailNode.style.top = `${tailProj.yPct}%`;
-            note.tailNode.style.left = `${cx}%`;
-            note.tailNode.style.width = `${wPct}%`;
-            note.tailNode.style.height = `${Math.max(1.6, tailProj.s * (note.tailTrace ? 4.0 : 11.8))}%`;
-          }
-          if (note.tailFlick && noteLayer) {
-            if (!note.tailArrowNode) {
-              note.tailArrowNode = createFlickArrowEl(note.tailFlick, note.tailCritical);
-              noteLayer.append(note.tailArrowNode);
-            }
-            const aw = Math.max(1.8, tailProj.s * 5.2);
-            note.tailArrowNode.style.top = `${tailProj.yPct - tailProj.s * 1.4}%`;
-            note.tailArrowNode.style.left = `${cx}%`;
-            note.tailArrowNode.style.width = `${aw}%`;
-            note.tailArrowNode.style.height = `${aw * 0.72}%`;
-          }
-        } else {
-          if (note.tailNode) { note.tailNode.remove(); note.tailNode = null; }
-          if (note.tailArrowNode) { note.tailArrowNode.remove(); note.tailArrowNode = null; }
+        visibleHolds.push({ note, visHeadRaw, visTail, curSpan, tailSpan });
+        if (note.holding) {
+          activeHalos.push({
+            cx: 50 + ((curSpan.lane + curSpan.w * 0.5) / activeLaneCount - 0.5) * laneGeo.wJudge,
+            critical: Boolean(note.critical),
+          });
         }
         continue;
       }
@@ -3908,17 +4047,14 @@
       // Single Note: Tap, Critical, Flick, or Trace/Friction
       const delta = note.at - elapsed;
 
-      // AUTO LIVE: automatically hit tap/critical/flick/trace at exact 0ms PERFECT
       if (autoLiveRun && delta <= 0) {
         triggerLaneFlash(note.lane, note.critical, note.w || 1);
         judgeSingleNoteHit(note, now, note.at);
         continue;
       }
 
-      // Trace / Friction note auto-catches when finger/key is touching/sliding across its lane span!
       if (note.type === 'trace' && Math.abs(delta) <= timing.normalPerfect && isSpanPressed(note.lane, note.w)) {
         note.resolved = true;
-        cleanupNoteNodes(note);
         const pts = nextNotePoints('PERFECT');
         combo += 1;
         hitCount += 1;
@@ -3934,51 +4070,251 @@
 
       if (delta < -timing.normalGood) {
         note.resolved = true;
-        cleanupNoteNodes(note);
         nextNotePoints('MISS');
         combo = 0;
         judgeCounts.MISS += 1;
         life = Math.max(0, life - getLifePenalty('MISS'));
         rhythmValues();
         showJudgement('MISS', now, 0);
-        if (checkBossLifeFail()) return;
+        if (checkBossLifeFail()) {
+          if (ctx) ctx.restore();
+          return;
+        }
       } else if (visHeadRaw <= timing.lead) {
-        if (!note.node && noteLayer) {
-          if (note.type === 'trace') {
-            note.node = createTraceBarEl(note.critical);
+        visibleSingles.push({ note, visHeadRaw });
+      }
+    }
+
+    // 2. Render all visible ribbons, sync bars, hold caps/ticks, and single notes cleanly on Canvas!
+    if (ctx) {
+      // 2a. Hold / Slide ribbons
+      if (visibleHolds.length) {
+        ctx.save();
+        ctx.globalAlpha = liveSettings.holdAlpha / 100;
+        for (const item of visibleHolds) {
+          const { note, visHeadRaw, visTail } = item;
+          const clampedHeadVis = note.headState !== 'pending' ? 0 : visHeadRaw;
+          const headProj = note.headState !== 'pending'
+            ? { s: 1.0, yPct: laneGeo.yJudge, trackW: laneGeo.wJudge }
+            : projectNote(clampedHeadVis);
+          const tailProj = visTail <= timing.lead
+            ? projectNote(Math.max(0, visTail))
+            : { s: laneGeo.r, yPct: laneGeo.yTop, trackW: laneGeo.wTop };
+          item.headProj = headProj;
+          item.tailProj = tailProj;
+
+          let fill;
+          let stroke;
+          if (note.critical) {
+            if (note.holding) { fill = 'rgba(255, 232, 118, 0.88)'; stroke = 'rgba(255, 250, 210, 0.98)'; }
+            else if (note.headState !== 'pending') { fill = 'rgba(156, 144, 112, 0.36)'; stroke = 'rgba(204, 192, 152, 0.5)'; }
+            else { fill = 'rgba(255, 214, 78, 0.74)'; stroke = 'rgba(255, 242, 180, 0.94)'; }
+          } else if (note.holding) {
+            fill = 'rgba(118, 255, 222, 0.86)'; stroke = 'rgba(220, 255, 246, 0.96)';
+          } else if (note.headState !== 'pending') {
+            fill = 'rgba(120, 136, 156, 0.36)'; stroke = 'rgba(175, 190, 210, 0.5)';
           } else {
-            note.node = document.createElement('img');
-            note.node.src = note.critical
-              ? 'pjsk/live/note_critical.png'
-              : (note.flick ? 'pjsk/live/note_flick.png' : 'pjsk/live/note_tap.png');
-            note.node.className = 'pjsk-note-sprite';
-            note.node.alt = '';
+            fill = 'rgba(84, 245, 198, 0.72)'; stroke = 'rgba(186, 255, 236, 0.94)';
           }
-          noteLayer.append(note.node);
+
+          if (is12kMode && note.points) {
+            const tH = note.headState !== 'pending' ? Math.max(note.at, elapsed) : note.at;
+            const tT = Math.min(note.endAt, elapsed + timing.lead);
+            drawCanvasCurvedRibbon(ctx, note.points, nowPos, tH, Math.max(tH + 1, tT), 8, 0.03, cw, ch, fill, stroke, 1.8);
+          } else {
+            const sH = Math.min(1.18, Math.max(laneGeo.r, headProj.s));
+            const sT = Math.min(sH, Math.max(laneGeo.r, tailProj.s));
+            drawCanvas4kRibbon(ctx, note.lane, sH, sT, cw, ch, fill, stroke);
+          }
         }
+        ctx.restore();
+      }
+
+      // 2b. Simultaneous Lines
+      while (activeBarCursor < syncBars.length && syncBars[activeBarCursor].at - elapsed < -timing.normalGood) {
+        activeBarCursor += 1;
+      }
+      const syncImg = spriteImgs.sync;
+      if (syncImg && syncImg.complete && syncImg.naturalWidth) {
+        for (let i = activeBarCursor; i < syncBars.length; i += 1) {
+          const bar = syncBars[i];
+          const delta = bar.at - elapsed;
+          const visDelta = bar.pos - nowPos;
+          if (!hasNegativeSv && visDelta > timing.lead) break;
+          if (delta < -timing.normalGood || visDelta > timing.lead) continue;
+          if (!bar.notes.some((n) => !n.resolved && n.headState === 'pending')) continue;
+          const { s, yPct, trackW } = projectNote(visDelta);
+          const leftPx = ((50 + (bar.minCenter - 0.5) * trackW) / 100) * cw;
+          const rightPx = ((50 + (bar.maxCenter - 0.5) * trackW) / 100) * cw;
+          const hPx = Math.max(1.5, s * 5.5) * canvasDpr;
+          ctx.drawImage(syncImg, leftPx, (yPct / 100) * ch - hPx * 0.5, rightPx - leftPx, hPx);
+        }
+      }
+
+      // 2c. Hold Ticks, Head Caps & Tail Caps
+      const widthScale = is12kMode ? 1.05 : 1.18;
+      for (const item of visibleHolds) {
+        const { note, visTail, curSpan, tailSpan, headProj, tailProj } = item;
+
+        // Intermediate tick diamonds
+        for (const tk of note.ticks) {
+          if (tk.resolved) continue;
+          const visTk = tk.pos - nowPos;
+          if (visTk <= timing.lead && visTk >= -40) {
+            const { s, yPct, trackW } = projectNote(Math.max(0, visTk));
+            const cx = ((50 + ((tk.lane + tk.w * 0.5) / activeLaneCount - 0.5) * trackW) / 100) * cw;
+            const cy = (yPct / 100) * ch;
+            const sz = (Math.max(0.45, s * 1.25) / 100) * cw;
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(Math.PI * 0.25);
+            ctx.fillStyle = '#9cfce8';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = Math.max(1.2, canvasDpr * 1.2);
+            ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
+            ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
+            ctx.restore();
+          }
+        }
+
+        // Tail cap once visible
+        if (visTail <= timing.lead) {
+          const wPct = (tailSpan.w / activeLaneCount) * tailProj.trackW * widthScale;
+          const cx = 50 + ((tailSpan.lane + tailSpan.w * 0.5) / activeLaneCount - 0.5) * tailProj.trackW;
+          const hPct = Math.max(1.6, tailProj.s * (note.tailTrace ? 4.0 : 11.8));
+          if (note.tailTrace) {
+            drawCanvasTraceBar(ctx, note.tailCritical, cx, tailProj.yPct, wPct, hPct, cw, ch);
+          } else {
+            const img = note.tailFlick
+              ? (note.tailCritical ? spriteImgs.critical : spriteImgs.flick)
+              : (note.tailCritical ? spriteImgs.critical : spriteImgs.hold);
+            drawCanvasNoteSprite(ctx, img, cx, tailProj.yPct, wPct, hPct, cw, ch);
+          }
+          if (note.tailFlick) {
+            drawCanvasFlickArrow(ctx, note.tailFlick, note.tailCritical, cx, tailProj.yPct, tailProj.s, cw, ch);
+          }
+        }
+
+        // Head cap
+        if (note.headState === 'pending' || note.holding) {
+          const sp = note.holding ? curSpan : { lane: note.lane, w: note.w || 1 };
+          const wPct = (sp.w / activeLaneCount) * headProj.trackW * widthScale;
+          const cx = 50 + ((sp.lane + sp.w * 0.5) / activeLaneCount - 0.5) * headProj.trackW;
+          const hPct = Math.max(1.6, headProj.s * (note.headTrace ? 4.0 : 11.8));
+          if (note.headTrace) {
+            drawCanvasTraceBar(ctx, note.critical, cx, headProj.yPct, wPct, hPct, cw, ch);
+          } else {
+            drawCanvasNoteSprite(ctx, note.critical ? spriteImgs.critical : spriteImgs.hold, cx, headProj.yPct, wPct, hPct, cw, ch);
+          }
+        }
+      }
+
+      // 2d. Single Notes (Tap / Critical / Flick / Trace)
+      for (const item of visibleSingles) {
+        const { note, visHeadRaw } = item;
         const { s, yPct, trackW } = projectNote(visHeadRaw);
-        const wPct = ((note.w || 1) / activeLaneCount) * trackW * (is12kMode ? 1.05 : 1.18);
+        const wPct = ((note.w || 1) / activeLaneCount) * trackW * widthScale;
         const cx = 50 + ((note.lane + (note.w || 1) * 0.5) / activeLaneCount - 0.5) * trackW;
-        if (note.node) {
-          note.node.style.top = `${yPct}%`;
-          note.node.style.left = `${cx}%`;
-          note.node.style.width = `${wPct}%`;
-          note.node.style.height = `${Math.max(1.6, s * (note.type === 'trace' ? 4.0 : 11.8))}%`;
+        const hPct = Math.max(1.6, s * (note.type === 'trace' ? 4.0 : 11.8));
+        if (note.type === 'trace') {
+          drawCanvasTraceBar(ctx, note.critical, cx, yPct, wPct, hPct, cw, ch);
+        } else {
+          const img = note.critical ? spriteImgs.critical : (note.flick ? spriteImgs.flick : spriteImgs.tap);
+          drawCanvasNoteSprite(ctx, img, cx, yPct, wPct, hPct, cw, ch);
         }
-        if (note.flick && noteLayer) {
-          if (!note.arrowNode) {
-            note.arrowNode = createFlickArrowEl(note.flick, note.critical);
-            noteLayer.append(note.arrowNode);
+        if (note.flick) {
+          drawCanvasFlickArrow(ctx, note.flick, note.critical, cx, yPct, s, cw, ch);
+        }
+      }
+
+      // End Upper Hidden clip before drawing Judge-Line FX!
+      ctx.restore();
+
+      // 3. Unclipped Judge-Line Hit Effects (Hold Halos, Tap Bursts, Diamond Rings, Sparks)
+      if (activeHalos.length) {
+        const pulse = 0.92 + 0.12 * Math.sin(now * 0.025);
+        const cy = (laneGeo.yJudge / 100) * ch;
+        const rx = cw * 0.075 * pulse;
+        const ry = rx * 0.62;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const h of activeHalos) {
+          const cx = (h.cx / 100) * cw;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(1, ry / rx);
+          const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+          if (h.critical) {
+            g.addColorStop(0, 'rgba(255, 240, 152, 0.85)');
+            g.addColorStop(0.5, 'rgba(255, 206, 72, 0.35)');
+            g.addColorStop(1, 'rgba(255, 206, 72, 0)');
+          } else {
+            g.addColorStop(0, 'rgba(164, 255, 232, 0.85)');
+            g.addColorStop(0.5, 'rgba(103, 240, 214, 0.35)');
+            g.addColorStop(1, 'rgba(103, 240, 214, 0)');
           }
-          const aw = Math.max(1.8, s * 5.2);
-          note.arrowNode.style.top = `${yPct - s * 1.4}%`;
-          note.arrowNode.style.left = `${cx}%`;
-          note.arrowNode.style.width = `${aw}%`;
-          note.arrowNode.style.height = `${aw * 0.72}%`;
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, rx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
         }
-      } else {
-        if (note.node) { note.node.remove(); note.node = null; }
-        if (note.arrowNode) { note.arrowNode.remove(); note.arrowNode = null; }
+        ctx.restore();
+      }
+
+      const flareImg = spriteImgs.flare;
+      if (fxBursts.length && flareImg && flareImg.complete && flareImg.naturalWidth) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let b = fxBursts.length - 1; b >= 0; b -= 1) {
+          const burst = fxBursts[b];
+          const p = (now - burst.start) / burst.dur;
+          if (p >= 1) { fxBursts.splice(b, 1); continue; }
+          const scale = 0.45 + p * 1.25;
+          const sz = cw * (burst.subtle ? 0.085 : 0.125) * scale;
+          ctx.globalAlpha = Math.max(0, 1 - p * p);
+          ctx.drawImage(flareImg, (burst.cx / 100) * cw - sz * 0.5, (burst.cy / 100) * ch - sz * 0.5, sz, sz);
+        }
+        ctx.restore();
+      }
+
+      if (fxRings.length) {
+        ctx.save();
+        for (let r = fxRings.length - 1; r >= 0; r -= 1) {
+          const ring = fxRings[r];
+          const p = (now - ring.start) / ring.dur;
+          if (p >= 1) { fxRings.splice(r, 1); continue; }
+          const sz = (18 + p * 68) * canvasDpr;
+          ctx.save();
+          ctx.globalAlpha = (1 - p) * 0.92;
+          ctx.translate((ring.cx / 100) * cw, (ring.cy / 100) * ch);
+          ctx.rotate(Math.PI * 0.25);
+          ctx.strokeStyle = ring.critical ? '#ffe072' : '#8cfcf5';
+          ctx.lineWidth = 2.2 * canvasDpr;
+          ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      if (fxSparks.length) {
+        ctx.save();
+        for (let k = fxSparks.length - 1; k >= 0; k -= 1) {
+          const sp = fxSparks[k];
+          const p = (now - sp.start) / sp.dur;
+          if (p >= 1) { fxSparks.splice(k, 1); continue; }
+          const x = ((sp.cx + sp.dx * p) / 100) * cw;
+          const y = ((sp.cy + sp.dy * p) / 100) * ch;
+          const sz = (7 * (1 - p * 0.72)) * canvasDpr;
+          ctx.save();
+          ctx.globalAlpha = 1 - p;
+          ctx.translate(x, y);
+          ctx.rotate(Math.PI * (0.25 + p * 0.5));
+          ctx.fillStyle = sp.critical ? '#fff39a' : '#8ffeff';
+          ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.restore();
+        }
+        ctx.restore();
       }
     }
 
@@ -4647,10 +4983,15 @@
       if (screen === 'rhythm' && running && !paused) {
         openPause();
       }
-    } else if (audioState.enabled && audioState.unlocked) {
-      if (seCtx?.state === 'suspended') void seCtx.resume().catch(() => {});
-      syncBgmForScreen(screen);
+    } else {
+      resumeAllAudio();
     }
+  });
+  window.addEventListener('focus', () => {
+    if (!document.hidden && audioState.unlocked) resumeAllAudio();
+  });
+  window.addEventListener('pageshow', () => {
+    if (!document.hidden && audioState.unlocked) resumeAllAudio();
   });
 
   setSongSelectMode('select');
