@@ -11,6 +11,8 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.ViewGroup;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -35,7 +37,19 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
-        game = new WebView(this);
+        game = createGameView();
+        setContentView(game);
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::backInGame);
+        }
+        hideSystemBars();
+        game.loadUrl(ENTRY_URL);
+    }
+
+    private WebView createGameView() {
+        WebView created = new WebView(this);
+        WebView game = created; // local alias: the field is reassigned only by the caller
         game.setBackgroundColor(BACKGROUND);
         game.setLongClickable(false);
         game.setOnLongClickListener(v -> true);
@@ -56,14 +70,22 @@ public final class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return openBundledAsset(request);
             }
+
+            // Renderer killed (low memory) or crashed: without this override Android kills the whole app.
+            // Rebuild the WebView and reload; progress lives in localStorage so nothing is lost.
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view != MainActivity.this.game) return true;
+                ViewGroup parent = (ViewGroup) view.getParent();
+                if (parent != null) parent.removeView(view);
+                view.destroy();
+                MainActivity.this.game = createGameView();
+                setContentView(MainActivity.this.game);
+                hideSystemBars();
+                MainActivity.this.game.loadUrl(ENTRY_URL);
+                return true;
+            }
         });
-        setContentView(game);
-        if (Build.VERSION.SDK_INT >= 33) {
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::backInGame);
-        }
-        hideSystemBars();
-        game.loadUrl(ENTRY_URL);
+        return created;
     }
 
     private static boolean isGameUrl(Uri url) {
@@ -96,8 +118,10 @@ public final class MainActivity extends Activity {
                 }
             }
             if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                AssetFileDescriptor afd = null;
+                boolean handedOff = false;
                 try {
-                    AssetFileDescriptor afd = getAssets().openFd(name);
+                    afd = getAssets().openFd(name);
                     long total = afd.getLength();
                     String spec = rangeHeader.substring(6).split(",")[0].trim();
                     int dash = spec.indexOf('-');
@@ -113,11 +137,9 @@ public final class MainActivity extends Activity {
                             ? Math.min(total - 1, Long.parseLong(spec.substring(dash + 1)))
                             : total - 1;
                     } else {
-                        afd.close();
                         return unavailable(416, "Range Not Satisfiable");
                     }
                     if (start < 0 || start > end || start >= total) {
-                        afd.close();
                         return unavailable(416, "Range Not Satisfiable");
                     }
                     long length = end - start + 1;
@@ -132,10 +154,15 @@ public final class MainActivity extends Activity {
                     headers.put("Accept-Ranges", "bytes");
                     headers.put("Content-Range", "bytes " + start + "-" + end + "/" + total);
                     headers.put("Content-Length", String.valueOf(length));
+                    handedOff = true; // the response stream now owns (and closes) the descriptor
                     return new WebResourceResponse(mime, encoding, 206, "Partial Content", headers,
                         new BoundedInputStream(raw, length));
                 } catch (IOException | NumberFormatException ignored) {
                     // Fall back to full stream when asset is compressed or range is malformed.
+                } finally {
+                    if (!handedOff && afd != null) {
+                        try { afd.close(); } catch (IOException ignoredClose) { }
+                    }
                 }
             }
             Map<String, String> headers = new HashMap<>();
@@ -242,6 +269,8 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         game.onResume();
+        // Same hook iOS calls on willEnterForeground/didBecomeActive: revive a suspended AudioContext.
+        game.evaluateJavascript("window.finaleResumeAudio && window.finaleResumeAudio();", null);
     }
 
     @Override protected void onDestroy() {

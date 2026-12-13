@@ -27,3 +27,12 @@ python scripts/build_apk.py --sdk 'D:\android-sdk' --jdk 'C:\Program Files\Java\
 `app/src/main/assets/media/night-room.webp` 使用内置图像生成工具创作，随后转为 WebP。
 
 > Wide 16:9 landscape environment painting for the title screen and reading background of an original Chinese indie visual novel about an online rhythm game community. A small inviting music room at the edge of a city on a winter night, imagined as the physical form of a long-running chat room. The right half of the frame has a huge rain-streaked picture window looking out on a violet-blue city skyline, warm peach desk lights, a quiet original anonymous figure in a loose dark hoodie seen from behind sitting at the window, a pair of headphones beside a compact four-key controller, a few pinned instant photos and paper stars. Left third should be quiet dark indigo wall with painterly detail and negative space for separately rendered title and actions; all artwork on right remains rich and sharply composed, with deep shadow and luminous lilac, copper pink and turquoise lights. High-end anime-inspired hand-painted story background, atmospheric cinematic depth, inviting bittersweet mood, believable lived-in objects, no text, no UI, no game logos, no known characters, no watermarks. Clean all edges for full bleed use.
+
+## 过场动画（解禁 / 失败）
+
+`app/src/main/assets/cutscene.js` 用 Canvas 2D 实时绘制两段原创过场，配乐由 Web Audio 合成（OfflineAudioContext 预渲染成一条音轨），不再使用 `<video>`：
+
+- `unlock`（约 19.6 秒）：ADIEU 达成 FC/AP 后离开结算界面时播放，结束时白闪接入 `YOUNITHM`。
+- `failed`（约 8.6 秒）：`YOUNITHM` 通关前血量归零时播放。看完一次之后，再次失败可点击屏幕跳过。
+
+文案、群友昵称和语录都在文件开头的 `CONTENT` 里，改完记得递增 `index.html` 的 `?v=`。每一帧只由时间决定，因此可以用 `FinaleCutscene.renderFrame()` 和 `FinaleCutscene.renderAudio()` 离线导出成视频，导出结果与游戏内画面逐帧一致。

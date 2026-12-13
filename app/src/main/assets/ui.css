@@ -2614,16 +2614,8 @@ p, h1, h2, blockquote, dl, dd { margin: 0; }
 .sjb-reflect img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 .pjsk-lane-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
-.rhythm[data-live-phase="playing"] .pjsk-lane-svg,
-.rhythm[data-live-phase="playing"] .pjsk-judgeline-img {
-  animation: laneReveal 0.34s cubic-bezier(0.2, 0.9, 0.3, 1);
-}
 .rhythm[data-live-phase="playing"] .live-hud-top {
   animation: hudSlideDown 0.32s cubic-bezier(0.2, 0.9, 0.3, 1);
-}
-@keyframes laneReveal {
-  0% { opacity: 0; transform: scaleY(0.92); transform-origin: 50% 80%; }
-  100% { opacity: 1; transform: scaleY(1); }
 }
 @keyframes hudSlideDown {
   0% { opacity: 0; transform: translateY(-18px); }
@@ -3675,12 +3667,12 @@ p, h1, h2, blockquote, dl, dd { margin: 0; }
   align-items: center;
   justify-content: center;
 }
-.cutscene-overlay video {
+.cutscene-overlay canvas {
   width: 100%;
   height: 100%;
-  object-fit: contain;
   display: block;
   background: #000000;
+  touch-action: none;
 }
 .is-glitching {
   font-variant-numeric: tabular-nums;

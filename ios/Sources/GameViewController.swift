@@ -5,6 +5,9 @@ import WebKit
 final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private var server: LocalAssetServer?
     private var webView: WKWebView!
+    /// Port the page was loaded from. The origin (and therefore localStorage, i.e. all save data) is
+    /// bound to it, so the asset server must come back on this same port after a suspension.
+    private var loadedPort: UInt16 = 0
 
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -80,6 +83,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
             object: nil
         )
 
+        loadedPort = assetServer.port
         wv.load(URLRequest(url: assetServer.entryURL))
     }
 
@@ -97,14 +101,34 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
 
     @objc private func handleWillEnterForeground() {
         configureAudioSession()
-        _ = server?.start()
+        restartServerIfNeeded()
         resumeWebAudio()
     }
 
     @objc private func handleDidBecomeActive() {
         configureAudioSession()
-        _ = server?.start()
+        restartServerIfNeeded()
         resumeWebAudio()
+    }
+
+    private func restartServerIfNeeded() {
+        guard let server = server, server.start() else { return }
+        // start() retries the current port first; only if the OS really refused it do we move the page,
+        // because every relative fetch (songs, SE, cover art) would otherwise hit a dead port.
+        if server.port != loadedPort, let wv = webView {
+            loadedPort = server.port
+            wv.load(URLRequest(url: server.entryURL))
+        }
+    }
+
+    /// WebContent process killed (memory pressure while decoding songs, or a crash): without this the
+    /// WKWebView stays blank/black forever. Reload; progress is in localStorage.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        restartServerIfNeeded()
+        if let server = server {
+            loadedPort = server.port
+            webView.load(URLRequest(url: server.entryURL))
+        }
     }
 
     @objc private func handleAudioInterruption(_ notification: Notification) {

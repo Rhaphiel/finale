@@ -70,19 +70,24 @@
   // Zero-latency Web Audio API SE engine (handles iOS 'interrupted' state after backgrounding!)
   let seCtx = null;
   const seBuffers = new Map();
+  const seLoading = new Set(); // in-flight keys: stops every tap from re-fetching SE that are still decoding
   let sePreloadStarted = false;
   let seDecodeGeneration = 0;
 
   function loadAllSeBuffers(ctx, gen) {
     for (const [k, url] of Object.entries(seSources)) {
-      if (seBuffers.has(k)) continue;
+      if (seBuffers.has(k) || seLoading.has(k)) continue;
+      seLoading.add(k);
       fetch(url)
         .then((r) => (r.ok ? r.arrayBuffer() : null))
         .then((buf) => (buf && ctx && gen === seDecodeGeneration ? ctx.decodeAudioData(buf) : null))
         .then((decoded) => {
           if (decoded && gen === seDecodeGeneration) seBuffers.set(k, decoded);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (gen === seDecodeGeneration) seLoading.delete(k);
+        });
     }
   }
 
@@ -104,6 +109,7 @@
       try { seCtx?.close?.(); } catch {}
       seCtx = null;
       seBuffers.clear();
+      seLoading.clear();
       songBuffers.clear();
       songLoadingPromises.clear();
       sePreloadStarted = false;
@@ -114,7 +120,11 @@
         seCtx = new Ctx();
         const myCtx = seCtx;
         myCtx.onstatechange = () => {
-          if (myCtx === seCtx && !document.hidden && myCtx.state !== 'running' && audioState.unlocked) {
+          if (myCtx !== seCtx || myCtx.state === 'running') return;
+          // iOS 'interrupted' (Control Center, Siri, call, alarm) freezes currentTime while the chart keeps
+          // scrolling; pause the live instead of letting the PLL drag the chart out of sync.
+          if (screen === 'rhythm' && running && !paused && songClockActive) openPause();
+          if (!document.hidden && audioState.unlocked) {
             void myCtx.resume().catch(() => {});
           }
         };
@@ -150,7 +160,7 @@
         kickSilentAudioBuffer(ctx);
       }
     }
-    if (audioState.enabled && audioState.unlocked && !document.hidden) {
+    if (audioState.enabled && audioState.unlocked && !document.hidden && !cutsceneActive) {
       syncBgmForScreen(screen);
     }
   }
@@ -173,6 +183,9 @@
         return;
       } catch { /* fallback below */ }
     }
+    // Never spin up HTMLAudio for in-live hit SE (AAudio stream leaks / audio focus ducking on Android);
+    // a hit sound that is still decoding is simply skipped.
+    if (key.startsWith('live')) return;
     try {
       const a = new Audio(seSources[key]);
       a.volume = volume;
@@ -238,6 +251,11 @@
       void ctx.resume().then(() => kickSilentAudioBuffer(ctx)).catch(() => {});
     } else if (!audioState.unlocked && ctx) {
       kickSilentAudioBuffer(ctx);
+    }
+    if (cutsceneActive) {
+      // A tap on the cutscene (skip) must not restart the song-select preview underneath it.
+      audioState.unlocked = true;
+      return;
     }
     if (!audioState.unlocked) {
       audioState.unlocked = true;
@@ -664,10 +682,12 @@
     let pos = 0;
     typingActive = true;
     target.textContent = '';
+    // Code points, not UTF-16 units: an emoji in the player name must not flash as a broken half-glyph.
+    const glyphs = Array.from(fullText);
     typeTimer = window.setInterval(() => {
       pos += 1;
-      target.textContent = fullText.slice(0, pos);
-      if (pos >= fullText.length) {
+      target.textContent = glyphs.slice(0, pos).join('');
+      if (pos >= glyphs.length) {
         finishTypewriter();
       }
     }, 26);
@@ -1064,9 +1084,16 @@
     unlockState.ep2Unlocked = false;
     autoLiveEnabled = false;
     autoLiveRun = false;
+    pendingBossUnlock = false;
+    abortCutscene();
     selectedDiffBySong.you_and_aizu = 'hard';
+    activeSongId = 'you_and_aizu';
+    songData = songCatalog.you_and_aizu;
+    selectedDiff = 'hard';
     bossState.younithmUnlocked = false;
     bossState.younithmCleared = false;
+    bossState.unlockPending = false;
+    bossState.failSeen = false;
     saveStory();
     syncPlayerNameUi();
     renderSongSelect();
@@ -1344,7 +1371,7 @@
   const lanes12k = Array.from({ length: 6 }, (_, index) => $(`rhythm-12k-beam-${index}`));
   const whiteFlashEl = $('live-white-flash');
   const cutsceneOverlay = $('cutscene-overlay');
-  const cutsceneVideo = $('cutscene-video');
+  const cutsceneCanvas = $('cutscene-canvas');
 
   const defaultLiveSettings = {
     speed: 10.0,
@@ -1376,7 +1403,7 @@
       return { ...defaultLiveSettings };
     }
   })();
-  // Exact Project SEKAI timing constants (ms) from fumen.MP4 & reference table (BAD cancelled)
+  // Exact Project SEKAI 60fps reference timing constants (ms) — 5-tier PERFECT/GREAT/GOOD/BAD/MISS
   const timing = {
     beat: 480,
     lead: Math.round(5507 / liveSettings.speed),
@@ -1385,15 +1412,20 @@
     normalPerfect: 41.7,
     normalGreat: 83.3,
     normalGood: 108.3,
+    normalBad: 125.0,
     critPerfect: 55.0,
     critGreat: 75.0,
     critGood: 108.3,
+    critBad: 125.0,
+    flickLateBad: 141.7,
     holdEndEarlyPerfect: 58.3,
     holdEndEarlyGreat: 108.3,
     holdEndEarlyGood: 125.0,
+    holdEndEarlyBad: 125.0,
     holdEndLatePerfect: 66.7,
     holdEndLateGreat: 133.3,
     holdEndLateGood: 141.7,
+    holdEndLateBad: 141.7,
     hitLine: 73.47,
   };
   // Exact Project SEKAI shipped lane-widening tolerances (OpenSekai Atlas JudgeTuning.Shipped)
@@ -1406,6 +1438,16 @@
     if (note.flick || note.tailFlick) return JUDGE_LANE_OFFSET_FLICK;
     if (note.isHold) return JUDGE_LANE_OFFSET_LONG;
     return JUDGE_LANE_OFFSET_NORMAL;
+  }
+
+  // Official PJSK flick direction rule: up-flick accepts any swipe direction;
+  // left/right flick downgrades PERFECT -> GREAT if swiped clearly opposite.
+  function isFlickDirectionValid(dir, dx, dy) {
+    if (!dir || dir === 'up') return true;
+    const ady = Math.abs(dy || 0);
+    if (dir === 'left') return !(dx > 6 && dx > ady * 0.45);
+    if (dir === 'right') return !(dx < -6 && -dx > ady * 0.45);
+    return true;
   }
 
   function calcScoreRank(sc) {
@@ -1809,10 +1851,14 @@
         return {
           younithmUnlocked: Boolean(parsed.younithmUnlocked),
           younithmCleared: Boolean(parsed.younithmCleared),
+          // Earned on ADIEU FC/AP but the unlock cutscene has not played yet (survives app kill on the result screen)
+          unlockPending: Boolean(parsed.unlockPending && !parsed.younithmUnlocked),
+          // FAILED cutscene watched to the end at least once -> later replays may be skipped by tapping
+          failSeen: Boolean(parsed.failSeen),
         };
       }
     } catch {}
-    return { younithmUnlocked: false, younithmCleared: false };
+    return { younithmUnlocked: false, younithmCleared: false, unlockPending: false, failSeen: false };
   }
 
   const bossState = loadBossState();
@@ -1823,12 +1869,14 @@
 
   // YOUNITHM 解禁条件缓和表（总血量 2000，北京时间 UTC+8 24小时制）
   const YOUNITHM_BOSS_MAX_LIFE = 2000;
+  const YOUNITHM_EASING_START_MS = Date.parse('2027-01-15T12:00:00+08:00');
+  const YOUNITHM_EASING_END_MS = Date.parse('2027-02-01T04:00:00+08:00');
   const YOUNITHM_EASING_TIERS = [
-    { startMs: Date.parse('2027-01-15T12:00:00+08:00'), nextMs: Date.parse('2027-01-16T12:00:00+08:00'), great: 5, good: 10, bad: 15, miss: 20 },
+    { startMs: YOUNITHM_EASING_START_MS, nextMs: Date.parse('2027-01-16T12:00:00+08:00'), great: 5, good: 10, bad: 15, miss: 20 },
     { startMs: Date.parse('2027-01-16T12:00:00+08:00'), nextMs: Date.parse('2027-01-18T12:00:00+08:00'), great: 4, good: 7, bad: 10, miss: 15 },
     { startMs: Date.parse('2027-01-18T12:00:00+08:00'), nextMs: Date.parse('2027-01-20T12:00:00+08:00'), great: 3, good: 5, bad: 7, miss: 10 },
     { startMs: Date.parse('2027-01-20T12:00:00+08:00'), nextMs: Date.parse('2027-01-25T12:00:00+08:00'), great: 2, good: 3, bad: 5, miss: 7 },
-    { startMs: Date.parse('2027-01-25T12:00:00+08:00'), nextMs: null, endMs: Date.parse('2027-02-01T04:00:00+08:00'), great: 1, good: 2, bad: 3, miss: 5 },
+    { startMs: Date.parse('2027-01-25T12:00:00+08:00'), nextMs: null, endMs: YOUNITHM_EASING_END_MS, great: 1, good: 2, bad: 3, miss: 5 },
   ];
 
   function getYounithmEasingTier(nowMs = Date.now()) {
@@ -1870,6 +1918,7 @@
       return 0;
     }
     if (label === 'GOOD') return 50;
+    if (label === 'BAD') return 60;
     if (label === 'MISS') return isTick ? 40 : 80;
     return 0;
   }
@@ -1877,17 +1926,19 @@
   function updateBossEasingBanner() {
     const bar = $('ss-boss-easing-bar');
     if (!bar) return;
-    const showBar = Boolean(bossState.younithmUnlocked && !bossState.younithmCleared && songData?.id === 'younithm');
+    const nowMs = Date.now();
+    // Hide easing countdown before 2027-01-15 12:00 UTC+8 and from 2027-02-01 04:00 UTC+8 onward
+    const inEasingWindow = nowMs >= YOUNITHM_EASING_START_MS && nowMs < YOUNITHM_EASING_END_MS;
+    const showBar = Boolean(bossState.younithmUnlocked && !bossState.younithmCleared && songData?.id === 'younithm' && inEasingWindow);
     bar.hidden = !showBar;
     if (!showBar) return;
-    const nowMs = Date.now();
     const tier = getYounithmEasingTier(nowMs);
     if ($('ss-boss-easing-countdown')) {
       $('ss-boss-easing-countdown').textContent = formatYounithmEasingCountdown(nowMs);
     }
     if ($('ss-boss-easing-rule')) {
       $('ss-boss-easing-rule').textContent =
-        `总血量 ${YOUNITHM_BOSS_MAX_LIFE} · GREAT -${tier.great} / GOOD -${tier.good} / MISS -${tier.miss}`;
+        `总血量 ${YOUNITHM_BOSS_MAX_LIFE} · GREAT -${tier.great} / GOOD -${tier.good} / BAD -${tier.bad} / MISS -${tier.miss}`;
     }
   }
 
@@ -1909,6 +1960,9 @@
 
   let easingTickCount = 0;
   function applyGlitchTexts() {
+    // None of the glitch targets are visible while notes are falling or a cutscene covers the screen;
+    // skipping the 75ms DOM writes there keeps style/layout work out of 120Hz gameplay frames.
+    if (cutsceneActive || (screen === 'rhythm' && running)) return;
     const glitched = isYounithmGlitched();
     const isBoss = songData.id === 'younithm';
     if (screen === 'songselect' && isBoss) {
@@ -1965,7 +2019,7 @@
   }
 
   function syncGlitchTicker() {
-    const needTick = isYounithmGlitched() && (screen === 'songselect' || screen === 'rhythm');
+    const needTick = isYounithmGlitched() && !cutsceneActive && (screen === 'songselect' || screen === 'rhythm');
     if (needTick && !glitchTimer) {
       applyGlitchTexts();
       glitchTimer = window.setInterval(applyGlitchTexts, 75);
@@ -1976,41 +2030,49 @@
     }
   }
 
-  function playCutscene(src, onDone) {
-    if (!cutsceneOverlay || !cutsceneVideo) {
+  // Real-time Canvas + Web Audio cutscenes (cutscene.js). No <video> decoding at all, so the iPad
+  // hev1 black screen cannot happen; a watchdog guarantees onDone fires even if rendering stalls.
+  let activeCutscene = null;
+  function playCutscene(kind, onDone, { skippable = false } = {}) {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      activeCutscene = null;
+      cutsceneActive = false;
+      if (cutsceneOverlay) cutsceneOverlay.hidden = true;
+      syncGlitchTicker();
       onDone?.();
+    };
+    const player = window.FinaleCutscene;
+    if (!cutsceneOverlay || !cutsceneCanvas || !player || typeof player.play !== 'function') {
+      finish();
       return;
     }
     if (audioState.bgmEl) audioState.bgmEl.pause();
     stopSongAudio();
     cutsceneActive = true;
+    syncGlitchTicker();
     cutsceneOverlay.hidden = false;
-
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      cutsceneVideo.removeEventListener('ended', finish);
-      cutsceneVideo.removeEventListener('error', finish);
-      cutsceneVideo.pause();
-      cutsceneVideo.removeAttribute('src');
-      cutsceneVideo.load();
-      cutsceneOverlay.hidden = true;
-      cutsceneActive = false;
-      onDone?.();
-    };
-
-    cutsceneVideo.addEventListener('ended', finish, { once: true });
-    cutsceneVideo.addEventListener('error', finish, { once: true });
-    cutsceneVideo.src = src;
-    cutsceneVideo.currentTime = 0;
-    cutsceneVideo.muted = !audioState.enabled;
-    const p = cutsceneVideo.play();
-    if (p && typeof p.catch === 'function') {
-      p.catch(() => {
-        cutsceneVideo.muted = true;
-        void cutsceneVideo.play().catch(finish);
+    try {
+      activeCutscene = player.play(kind, {
+        canvas: cutsceneCanvas,
+        audioCtx: audioState.enabled ? ensureSeContext() : null,
+        playerName: getPlayerName(),
+        skippable,
+        onDone: finish,
       });
+    } catch {
+      finish();
+    }
+  }
+  function abortCutscene() {
+    // Silent teardown (save reset): no onDone, so nothing navigates afterwards.
+    if (activeCutscene) activeCutscene.abort();
+    activeCutscene = null;
+    if (cutsceneActive) {
+      cutsceneActive = false;
+      if (cutsceneOverlay) cutsceneOverlay.hidden = true;
     }
   }
 
@@ -2337,6 +2399,7 @@
     PERFECT: 'pjsk/live/judge_perfect.png',
     GREAT: 'pjsk/live/judge_great.png',
     GOOD: 'pjsk/live/judge_good.png',
+    BAD: 'pjsk/live/judge_bad.png',
     MISS: 'pjsk/live/judge_miss.png',
   };
   const rankSprites = {
@@ -2399,12 +2462,22 @@
   let songAudioEl = null;
   let songAudioTimer = 0;
 
+  // A decoded song is ~40-60 MB of float PCM. Keep only the one about to be played so an older iPad's
+  // WebContent process is not killed for memory (which shows up as a blank/black WKWebView).
+  function evictSongBuffersExcept(keepUrl) {
+    const playingBuf = songSourceNode?.buffer || null;
+    for (const [key, buf] of [...songBuffers.entries()]) {
+      if (key !== keepUrl && buf !== playingBuf) songBuffers.delete(key);
+    }
+  }
+
   function preloadSongBuffer(url) {
     if (!url) return Promise.resolve(null);
     if (songBuffers.has(url)) return Promise.resolve(songBuffers.get(url));
     if (songLoadingPromises.has(url)) return songLoadingPromises.get(url);
     const ctx = ensureSeContext();
     if (!ctx) return Promise.resolve(null);
+    evictSongBuffersExcept(url);
     const prom = fetch(url)
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then((arr) => (arr ? ctx.decodeAudioData(arr) : null))
@@ -2453,10 +2526,20 @@
     const url = songData.audioUrl;
     const seq = ++songStartSeq;
     const ctx = ensureSeContext();
+    let resumeWaits = 0;
     const launchBuffer = (buf) => {
       if (seq !== songStartSeq || !running || paused || !audioState.enabled || !ctx) return;
       if (ctx.state !== 'running') {
-        void ctx.resume().catch(() => {});
+        // Scheduling on a suspended/interrupted context anchors the song clock to a frozen currentTime:
+        // the audio would start late while the chart keeps moving. Wait for the resume first.
+        if (resumeWaits < 6) {
+          resumeWaits += 1;
+          const retry = () => launchBuffer(buf);
+          void ctx.resume().then(retry, () => window.setTimeout(retry, 120));
+          return;
+        }
+        startHtmlSongFallback(url, seq);
+        return;
       }
       const curElapsed = performance.now() - startedAt;
       const audioPosSec = (curElapsed - activeAudioLeadInMs) / 1000;
@@ -2561,7 +2644,7 @@
   let combo = 0;
   let bestCombo = 0;
   let hitCount = 0;
-  let judgeCounts = { PERFECT: 0, GREAT: 0, GOOD: 0, MISS: 0 };
+  let judgeCounts = { PERFECT: 0, GREAT: 0, GOOD: 0, BAD: 0, MISS: 0 };
   let timingCounts = { fast: 0, late: 0 };
 
   function nextNotePoints(label) {
@@ -2680,31 +2763,89 @@
   function computeFinishStatus(finalLife, totalJudgeCount, counts) {
     if (finalLife <= 0) return 'finish';
     if (totalJudgeCount > 0 && counts.PERFECT === totalJudgeCount) return 'ap';
-    if (totalJudgeCount > 0 && counts.GOOD === 0 && counts.MISS === 0) return 'fc';
+    if (totalJudgeCount > 0 && counts.GOOD === 0 && (counts.BAD || 0) === 0 && counts.MISS === 0) return 'fc';
     return 'clear';
   }
 
-  function renderLiveResult(finalScore, finalBestCombo, totalJudgeCount, finalLife, counts, tCounts) {
+  // 'F' (boss-fail placeholder) must rank below every real grade, otherwise the first real
+  // clear after a YOUNITHM fail could never replace the stored 'F'.
+  const RANK_ORDER = { '': 0, F: 0, D: 1, C: 2, B: 3, A: 4, S: 5, SS: 6 };
+  const STATUS_ORDER = { none: 0, finish: 1, clear: 2, fc: 3, ap: 4 };
+
+  // Commit the run (records, unlocks, boss state) the moment the chart ends, so leaving during the
+  // end banner (back key, app switch, process kill) can no longer drop an AP/FC or an unlock.
+  function commitLiveResult(finalScore, finalBestCombo, totalJudgeCount, finalLife, counts, tCounts) {
     const diff = getActiveDiff();
     const intScore = Math.max(0, Math.min(1000000, Math.round(finalScore)));
     const rank = calcScoreRank(intScore);
-    const gaugePct = calcGaugePct(intScore);
     const finishStatus = computeFinishStatus(finalLife, totalJudgeCount, counts);
-
     const prevRec = getSongRecord(songData.id, diff.id) || { hiScore: 0, rank: '', status: 'none' };
     const prevHi = prevRec.hiScore || 0;
-    const spectatorOnly = Boolean(autoLiveRun && isPostRelease());
+    const spectatorOnly = Boolean((autoLiveRun || diff.imported) && isPostRelease());
     const isNewRecord = !spectatorOnly && intScore > prevHi && intScore > 0;
-    const rankOrder = { '': 0, D: 1, C: 2, B: 3, A: 4, S: 5, SS: 6 };
-    const statusOrder = { none: 0, finish: 1, clear: 2, fc: 3, ap: 4 };
     if (!spectatorOnly) {
       setSongRecord(songData.id, diff.id, {
         hiScore: Math.max(prevHi, intScore),
-        rank: rankOrder[rank] >= rankOrder[prevRec.rank || ''] ? rank : prevRec.rank,
-        status: statusOrder[finishStatus] >= statusOrder[prevRec.status || 'none'] ? finishStatus : prevRec.status,
+        rank: (RANK_ORDER[rank] ?? 0) >= (RANK_ORDER[prevRec.rank || ''] ?? 0) ? rank : prevRec.rank,
+        status: (STATUS_ORDER[finishStatus] ?? 0) >= (STATUS_ORDER[prevRec.status || 'none'] ?? 0) ? finishStatus : prevRec.status,
       });
       saveSongRecords();
     }
+
+    // Progressive Difficulty & Episode 2 Unlocks (disabled in post-release AUTO spectator mode)
+    const newlyUnlocked = [];
+    if (!spectatorOnly) {
+      if (songData.id === 'you_and_aizu' && diff.id === 'hard' && finishStatus === 'ap' && !unlockState.hopeUnlocked) {
+        unlockState.hopeUnlocked = true;
+        newlyUnlocked.push('HOPE V 难度');
+      }
+      if (songData.id === 'you_and_aizu' && diff.id === 'expert' && ((counts.BAD || 0) + (counts.MISS || 0)) <= 10 && !unlockState.adieuUnlocked) {
+        unlockState.adieuUnlocked = true;
+        newlyUnlocked.push('ADIEU VII 难度');
+      }
+      if (songData.id === 'you_and_aizu' && diff.id === 'master' && intScore >= 970000 && !unlockState.ep2Unlocked) {
+        unlockState.ep2Unlocked = true;
+        newlyUnlocked.push('第2话 解锁条件');
+      }
+      if (newlyUnlocked.length) {
+        saveUnlockState();
+        syncStorySelectUi();
+      }
+    }
+
+    // Boss Unlock / Clear progression hooks (disabled in post-release AUTO spectator mode)
+    const earnedBossUnlock = !spectatorOnly && Boolean(
+      songData.id === 'you_and_aizu'
+      && diff.id === 'master'
+      && (finishStatus === 'fc' || finishStatus === 'ap')
+      && !bossState.younithmUnlocked
+    );
+    if (earnedBossUnlock) {
+      // Persist the earned unlock immediately; the cutscene itself plays when the player leaves the result.
+      bossState.unlockPending = true;
+      saveBossState();
+    }
+    pendingBossUnlock = Boolean(bossState.unlockPending && !bossState.younithmUnlocked);
+    // Render the unlock soundtrack while the end banner / result are on screen.
+    if (pendingBossUnlock && audioState.enabled) void window.FinaleCutscene?.prepare?.('unlock');
+    if (!spectatorOnly && songData.id === 'younithm' && finishStatus !== 'finish') {
+      bossState.younithmCleared = true;
+      saveBossState();
+    }
+
+    return {
+      intScore, rank, finishStatus, prevHi, isNewRecord, spectatorOnly, newlyUnlocked,
+      finalBestCombo, counts, tCounts,
+    };
+  }
+
+  function renderLiveResult(result) {
+    const diff = getActiveDiff();
+    const {
+      intScore, rank, finishStatus, prevHi, isNewRecord, spectatorOnly, newlyUnlocked,
+      finalBestCombo, counts, tCounts,
+    } = result;
+    const gaugePct = calcGaugePct(intScore);
 
     if ($('result-jacket-img')) {
       $('result-jacket-img').src = songData.jacket;
@@ -2718,30 +2859,10 @@
     }
     if ($('result-lv-pill')) $('result-lv-pill').textContent = `歌曲等级 ${diff.level}`;
 
-    // Progressive Difficulty & Episode 2 Unlocks (disabled in post-release AUTO spectator mode)
-    const newlyUnlocked = [];
-    if (!spectatorOnly) {
-      if (songData.id === 'you_and_aizu' && diff.id === 'hard' && finishStatus === 'ap' && !unlockState.hopeUnlocked) {
-        unlockState.hopeUnlocked = true;
-        newlyUnlocked.push('HOPE V 难度');
-      }
-      if (songData.id === 'you_and_aizu' && diff.id === 'expert' && (counts.MISS || 0) <= 10 && !unlockState.adieuUnlocked) {
-        unlockState.adieuUnlocked = true;
-        newlyUnlocked.push('ADIEU VII 难度');
-      }
-      if (songData.id === 'you_and_aizu' && diff.id === 'master' && intScore >= 970000 && !unlockState.ep2Unlocked) {
-        unlockState.ep2Unlocked = true;
-        newlyUnlocked.push('第2话 解锁条件');
-      }
-      if (newlyUnlocked.length) {
-        saveUnlockState();
-        syncStorySelectUi();
-      }
-    }
     const unlockBanner = $('result-unlock-banner');
     if (unlockBanner) {
       if (spectatorOnly) {
-        unlockBanner.textContent = 'AUTO 观赏模式 · 不计入记录';
+        unlockBanner.textContent = autoLiveRun ? 'AUTO 观赏模式 · 不计入记录' : '导入谱面 · 不计入记录';
         unlockBanner.hidden = false;
       } else if (newlyUnlocked.length) {
         unlockBanner.textContent = `✦ 已解锁：${newlyUnlocked.join(' / ')} ✦`;
@@ -2749,18 +2870,6 @@
       } else {
         unlockBanner.hidden = true;
       }
-    }
-
-    // Boss Unlock / Clear progression hooks (disabled in post-release AUTO spectator mode)
-    pendingBossUnlock = !spectatorOnly && Boolean(
-      songData.id === 'you_and_aizu'
-      && diff.id === 'master'
-      && (finishStatus === 'fc' || finishStatus === 'ap')
-      && !bossState.younithmUnlocked
-    );
-    if (!spectatorOnly && songData.id === 'younithm' && finishStatus !== 'finish') {
-      bossState.younithmCleared = true;
-      saveBossState();
     }
 
     const resultRank = isBossChallengeActive() ? 'F' : rank;
@@ -2774,6 +2883,7 @@
     renderPaddedDigits($('res-perfect'), counts.PERFECT, 4);
     renderPaddedDigits($('res-great'), counts.GREAT, 4);
     renderPaddedDigits($('res-good'), counts.GOOD, 4);
+    renderPaddedDigits($('res-bad'), counts.BAD || 0, 4);
     renderPaddedDigits($('res-miss'), counts.MISS, 4);
 
     if ($('res-combo')) $('res-combo').textContent = String(finalBestCombo);
@@ -2817,13 +2927,41 @@
     saveSongRecords();
 
     bossState.younithmUnlocked = true;
+    bossState.unlockPending = false;
     saveBossState();
     stopRhythm();
 
-    playCutscene('charts/FAILED.mp4', () => {
+    playCutscene('failed', () => {
+      if (!bossState.failSeen) {
+        bossState.failSeen = true;
+        saveBossState();
+      }
       selectSong('younithm');
       setSongSelectMode('select');
       show('songselect');
+    }, { skippable: bossState.failSeen });
+  }
+
+  // ADIEU FC/AP -> unlock cutscene -> forced YOUNITHM entry. Every way out of the result screen
+  // (继续 / 再来一次 / back key) and a pending unlock left by an app kill all funnel through here.
+  function runBossUnlockSequence() {
+    pendingBossUnlock = false;
+    bossState.younithmUnlocked = true;
+    bossState.unlockPending = false;
+    saveBossState();
+    stopRhythm();
+    autoLiveEnabled = false;
+    // Decode YOUNITHM while the cutscene plays so the forced live starts on time.
+    const bossSong = songCatalog.younithm;
+    if (bossSong?.audioUrl && audioState.enabled) {
+      evictSongBuffersExcept(bossSong.audioUrl);
+      void preloadSongBuffer(bossSong.audioUrl);
+    }
+    playCutscene('unlock', () => {
+      selectSong('younithm');
+      primeLiveSongAudio();
+      triggerWhiteFlash();
+      show('rhythm'); // also (re)launches the intro when we are already on the rhythm screen
     });
   }
 
@@ -2892,7 +3030,7 @@
       const comboEl = $('rhythm-combo');
       if (comboEl) {
         comboEl.textContent = String(combo);
-        const stillAp = combo > 0 && judgeCounts.GREAT === 0 && judgeCounts.GOOD === 0 && judgeCounts.MISS === 0;
+        const stillAp = combo > 0 && judgeCounts.GREAT === 0 && judgeCounts.GOOD === 0 && judgeCounts.BAD === 0 && judgeCounts.MISS === 0;
         comboEl.classList.toggle('is-ap-glow', stillAp);
       }
       if (comboWrap) comboWrap.dataset.hasCombo = String(combo > 0);
@@ -2942,19 +3080,15 @@
     }
   }
 
+  // The metronome shares the one Web Audio context with SE and the live song. A second AudioContext
+  // costs an extra hardware stream on iOS and gets its own 'interrupted' state to recover from.
   function synthOn() {
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!soundEnabled || !Context) return;
-    try {
-      audioContext ||= new Context();
-      void audioContext.resume().catch(() => {});
-    } catch {
-      // The practice remains playable from visual timing alone.
-    }
+    if (!soundEnabled) return;
+    audioContext = ensureSeContext();
   }
 
   function tone(pitch = 464, volume = 0.08) {
-    if (!audioState.enabled || !soundEnabled || audioContext?.state !== 'running') return;
+    if (!audioState.enabled || !soundEnabled || !audioContext || audioContext !== seCtx || audioContext.state !== 'running') return;
     const start = audioContext.currentTime;
     const osc = audioContext.createOscillator();
     const gain = audioContext.createGain();
@@ -3157,7 +3291,6 @@
     pointerLanes.clear();
     activeTouches12k.clear();
     setPadState();
-    if (audioContext?.state === 'running') void audioContext.suspend().catch(() => {});
   }
 
   function populateIntroOverlay() {
@@ -3192,6 +3325,8 @@
 
   function launchLiveWithIntro() {
     stopRhythm();
+    // The FAILED soundtrack renders on the audio thread during the intro, so a boss fail plays it instantly.
+    if (isBossChallengeActive() && audioState.enabled) void window.FinaleCutscene?.prepare?.('failed');
     populateIntroOverlay();
     score = 0;
     maxLife = getCurrentMaxLife();
@@ -3347,7 +3482,7 @@
     combo = 0;
     bestCombo = 0;
     hitCount = 0;
-    judgeCounts = { PERFECT: 0, GREAT: 0, GOOD: 0, MISS: 0 };
+    judgeCounts = { PERFECT: 0, GREAT: 0, GOOD: 0, BAD: 0, MISS: 0 };
     timingCounts = { fast: 0, late: 0 };
     judgement = '';
     judgementExpiresAt = 0;
@@ -3508,7 +3643,7 @@
       if (judgeImg.hidden) judgeImg.hidden = false;
     }
     if (timingImg) {
-      if (liveSettings.showFastLate && (label === 'GREAT' || label === 'GOOD') && Math.abs(timingOffset) > 12) {
+      if (liveSettings.showFastLate && (label === 'GREAT' || label === 'GOOD' || label === 'BAD') && Math.abs(timingOffset) > 12) {
         const wantT = timingOffset > 0 ? 'pjsk/live/judge_fast.png' : 'pjsk/live/judge_late.png';
         if (lastTimingSprite !== wantT) {
           lastTimingSprite = wantT;
@@ -3658,7 +3793,7 @@
     const rightY = [];
     for (let i = 0; i <= steps; i += 1) {
       const t = t0 + (t1 - t0) * (i / steps);
-      const vis = Math.max(-timing.normalGood, Math.min(timing.lead, scrollPosAt(t) - nowPos));
+      const vis = Math.max(-timing.normalBad, Math.min(timing.lead, scrollPosAt(t) - nowPos));
       const { s, yPct, trackW } = projectNote(vis);
       const y = (yPct / 100) * ch;
       const sp = samplePathAt(points, t);
@@ -3709,22 +3844,25 @@
     ctx.stroke();
   }
 
-  // Exact PJSK Hold End release window (Image 9 bottom row: asymmetric early/late, no BAD)
-  function judgeHoldEnd(tailOffset) {
+  // Exact PJSK Hold Flick Tail release window (asymmetric early/late + directional penalty)
+  function judgeHoldEnd(tailOffset, swipeDirOk = true) {
     if (tailOffset >= 0) {
-      if (tailOffset <= timing.holdEndEarlyPerfect) return 'PERFECT';
+      if (tailOffset <= timing.holdEndEarlyPerfect) return swipeDirOk ? 'PERFECT' : 'GREAT';
       if (tailOffset <= timing.holdEndEarlyGreat) return 'GREAT';
       if (tailOffset <= timing.holdEndEarlyGood) return 'GOOD';
+      if (tailOffset <= timing.holdEndEarlyBad) return 'BAD';
       return 'MISS';
     }
     const late = -tailOffset;
-    if (late <= timing.holdEndLatePerfect) return 'PERFECT';
+    if (late <= timing.holdEndLatePerfect) return swipeDirOk ? 'PERFECT' : 'GREAT';
     if (late <= timing.holdEndLateGreat) return 'GREAT';
     if (late <= timing.holdEndLateGood) return 'GOOD';
+    if (late <= timing.holdEndLateBad) return 'BAD';
     return 'MISS';
   }
 
   function resolveHoldTail(note, now, label, timingOffset = 0) {
+    if (!running) return;
     // Also flush any unresolved ticks before tail resolves
     for (const tk of note.ticks) {
       if (tk.resolved) continue;
@@ -3764,6 +3902,11 @@
       combo = 0;
       hitCount += 1;
       life = Math.max(0, life - getLifePenalty('GOOD'));
+    } else if (label === 'BAD') {
+      seKey = 'liveGood';
+      combo = 0;
+      hitCount += 1;
+      life = Math.max(0, life - getLifePenalty('BAD'));
     } else {
       combo = 0;
       life = Math.max(0, life - getLifePenalty('MISS'));
@@ -3788,11 +3931,15 @@
   function drawRhythm(now) {
     if (!running) return;
     // Ultra-smooth monotonic PLL to Web Audio hardware clock (max 0.5ms/frame glide -> ZERO visual twitching!)
-    if (songClockActive && seCtx) {
+    if (songClockActive && seCtx && seCtx.state === 'running') {
       const audioElapsed = (seCtx.currentTime - songClockZeroCtx) * 1000;
       const expectedStartedAt = now - audioElapsed;
       const drift = expectedStartedAt - startedAt;
-      if (Math.abs(drift) > 4) {
+      if (Math.abs(drift) > 60) {
+        // Output route change / audio underrun: a 0.5ms/frame glide would need seconds to converge and
+        // judge every note off by the drift meanwhile. Snap once instead.
+        startedAt = expectedStartedAt;
+      } else if (Math.abs(drift) > 4) {
         startedAt += Math.max(-0.5, Math.min(0.5, drift * 0.04));
       }
     }
@@ -3933,7 +4080,7 @@
         }
 
         // 1. Hold Head miss -> do NOT kill the hold! Keep ribbon/ticks/tail active for mid-hold catch!
-        if (note.headState === 'pending' && deltaHead < -timing.normalGood) {
+        if (note.headState === 'pending' && deltaHead < -timing.normalBad) {
           note.headState = 'missed';
           nextNotePoints('MISS');
           combo = 0;
@@ -3958,11 +4105,7 @@
             }
             note.lastHeldAt = now;
           } else if (note.holding) {
-            if (note.tailFlick && deltaTail <= timing.holdEndEarlyGood) {
-              const label = judgeHoldEnd(deltaTail);
-              resolveHoldTail(note, now, label, deltaTail);
-              continue;
-            }
+            // Flick tails MUST be swiped (releasing without swiping does not judge them)
             note.holding = false;
           }
 
@@ -4013,7 +4156,7 @@
             triggerLaneFlash(tailSpan.lane, Boolean(note.tailCritical || note.critical), tailSpan.w || 1);
             resolveHoldTail(note, now, 'PERFECT', 0);
             continue;
-          } else if (deltaTail < -timing.holdEndLateGood) {
+          } else if (deltaTail < -timing.holdEndLateBad) {
             resolveHoldTail(note, now, 'MISS', deltaTail);
             continue;
           }
@@ -4058,7 +4201,8 @@
         continue;
       }
 
-      if (delta < -timing.normalGood) {
+      const lateMissLimit = note.flick ? timing.flickLateBad : timing.normalBad;
+      if (delta < -lateMissLimit) {
         note.resolved = true;
         nextNotePoints('MISS');
         combo = 0;
@@ -4116,7 +4260,7 @@
       }
 
       // 2b. Simultaneous Lines
-      while (activeBarCursor < syncBars.length && syncBars[activeBarCursor].at - elapsed < -timing.normalGood) {
+      while (activeBarCursor < syncBars.length && syncBars[activeBarCursor].at - elapsed < -timing.normalBad) {
         activeBarCursor += 1;
       }
       const syncImg = spriteImgs.sync;
@@ -4126,7 +4270,7 @@
           const delta = bar.at - elapsed;
           const visDelta = bar.pos - nowPos;
           if (!hasNegativeSv && visDelta > timing.lead) break;
-          if (delta < -timing.normalGood || visDelta > timing.lead) continue;
+          if (delta < -timing.normalBad || visDelta > timing.lead) continue;
           if (!bar.notes.some((n) => !n.resolved && n.headState === 'pending')) continue;
           const { s, yPct, trackW } = projectNote(visDelta);
           const leftPx = ((50 + (bar.minCenter - 0.5) * trackW) / 100) * cw;
@@ -4312,6 +4456,7 @@
       const snapTiming = { ...timingCounts };
       const finishStatus = computeFinishStatus(snapLife, snapTotal, snapCounts);
       stopRhythm();
+      const committed = commitLiveResult(snapScore, snapBest, snapTotal, snapLife, snapCounts, snapTiming);
 
       // Show iconic PJSK End-of-Live Banner (LIVE FINISH / LIVE CLEAR / FULL COMBO! / ALL PERFECT!!)
       if (startOverlay) startOverlay.hidden = true;
@@ -4326,7 +4471,7 @@
         endBannerTimer = 0;
         pendingResultFn = null;
         if (screen !== 'rhythm') return;
-        renderLiveResult(snapScore, snapBest, snapTotal, snapLife, snapCounts, snapTiming);
+        renderLiveResult(committed);
       };
       pendingResultFn = goResult;
       endBannerTimer = window.setTimeout(goResult, 1350);
@@ -4339,22 +4484,36 @@
     frameId = requestAnimationFrame(drawRhythm);
   }
 
-  function judgeSingleNoteHit(note, now, elapsed) {
+  function judgeSingleNoteHit(note, now, elapsed, swipeDirOk = true) {
+    // A boss-fail triggered by an earlier note of the same chord already tore the live down.
+    if (!running) return;
     const offset = note.at - elapsed; // positive = early (FAST), negative = late (LATE)
     const distance = Math.abs(offset);
     const pWin = note.critical ? timing.critPerfect : timing.normalPerfect;
     const grWin = note.critical ? timing.critGreat : timing.normalGreat;
     const gdWin = note.critical ? timing.critGood : timing.normalGood;
+    const badEarly = note.critical ? timing.critBad : timing.normalBad;
+    const badLate = note.flick ? timing.flickLateBad : badEarly;
 
     let label;
     let seKey = null;
     let bumped = false;
     if (distance <= pWin) {
-      label = 'PERFECT';
-      seKey = note.critical ? 'liveCritical' : 'livePerfect';
-      combo += 1;
-      hitCount += 1;
-      bumped = true;
+      if (note.flick && !swipeDirOk) {
+        // PJSK official directional flick penalty: wrong swipe direction on left/right flick downgrades PERFECT -> GREAT
+        label = 'GREAT';
+        seKey = 'liveGreat';
+        combo += 1;
+        hitCount += 1;
+        bumped = true;
+        life = Math.max(0, life - getLifePenalty('GREAT'));
+      } else {
+        label = 'PERFECT';
+        seKey = note.critical ? 'liveCritical' : 'livePerfect';
+        combo += 1;
+        hitCount += 1;
+        bumped = true;
+      }
     } else if (distance <= grWin) {
       label = 'GREAT';
       seKey = 'liveGreat';
@@ -4368,6 +4527,12 @@
       combo = 0;
       hitCount += 1;
       life = Math.max(0, life - getLifePenalty('GOOD'));
+    } else if ((offset >= 0 && offset <= badEarly) || (offset < 0 && -offset <= badLate)) {
+      label = 'BAD';
+      seKey = 'liveGood';
+      combo = 0;
+      hitCount += 1;
+      life = Math.max(0, life - getLifePenalty('BAD'));
     } else {
       label = 'MISS';
       combo = 0;
@@ -4409,8 +4574,8 @@
     checkBossLifeFail();
   }
 
-  function strike12k(touchLane, extraRadius = 0, isFlickSwipe = false) {
-    if (!running || paused || autoLiveRun) return;
+  function strike12k(touchLane, extraRadius = 0, isFlickSwipe = false, swipeDx = 0, swipeDy = -20) {
+    if (!running || paused || autoLiveRun) return false;
     const now = performance.now();
     const elapsed = (now - startedAt) - liveSettings.offset;
 
@@ -4425,27 +4590,31 @@
           const tailPt = entry.points ? entry.points[entry.points.length - 1] : { lane: entry.lane, w: entry.w || 1 };
           const off = JUDGE_LANE_OFFSET_FLICK + extraRadius;
           if (
-            deltaTail <= timing.holdEndEarlyGood
-            && deltaTail >= -timing.holdEndLateGood
+            deltaTail <= timing.holdEndEarlyBad
+            && deltaTail >= -timing.holdEndLateBad
             && touchLane >= tailPt.lane - off
             && touchLane <= tailPt.lane + tailPt.w + off
           ) {
-            resolveHoldTail(entry, now, judgeHoldEnd(deltaTail), deltaTail);
+            const dirOk = isFlickDirectionValid(entry.tailFlick, swipeDx, swipeDy);
+            resolveHoldTail(entry, now, judgeHoldEnd(deltaTail, dirOk), deltaTail);
             flickedAny = true;
           }
         }
       }
-      if (flickedAny) return;
+      if (flickedAny) return true;
     }
 
     // 2. Collect ALL unresolved pending notes in timing window whose OpenSekai widened hitbox covers touchLane
+    // Official PJSK Flick rule: standalone Flick notes MUST be swiped (tapping without swiping never judges them).
     const candidates = [];
     for (let i = activeNoteCursor; i < notes.length; i += 1) {
       const entry = notes[i];
       if (entry.at - elapsed > timing.hitWindow) break;
       if (entry.resolved || entry.headState !== 'pending') continue;
-      if (isFlickSwipe && !entry.flick) continue;
-      if (Math.abs(entry.at - elapsed) <= timing.hitWindow) {
+      if (isFlickSwipe ? !entry.flick : Boolean(entry.flick)) continue;
+      const offset = entry.at - elapsed;
+      const lateLim = entry.flick ? timing.flickLateBad : timing.hitWindow;
+      if (offset <= timing.hitWindow && offset >= -lateLim) {
         const off = getNoteLaneOffset(entry) + extraRadius;
         const nMin = entry.lane - off;
         const nMax = entry.lane + (entry.w || 1) + off;
@@ -4456,7 +4625,7 @@
     }
 
     // OpenSekai PickForOneFinger + Shared-Boundary Multi-Note Judgement:
-    // Prefer a GREAT/PERFECT note over an expired GOOD/MISS note, then judge ALL simultaneous notes
+    // Prefer a GREAT/PERFECT note over an expired GOOD/BAD note, then judge ALL simultaneous notes
     // within 14ms of targetAt so placing a finger between two adjacent tracks hits BOTH tracks at once!
     if (candidates.length > 0) {
       let target = candidates[0];
@@ -4474,18 +4643,20 @@
       const targetAt = target.at;
       for (const entry of candidates) {
         if (Math.abs(entry.at - targetAt) <= 14) {
-          judgeSingleNoteHit(entry, now, elapsed);
+          const dirOk = entry.flick ? isFlickDirectionValid(entry.flick, swipeDx, swipeDy) : true;
+          judgeSingleNoteHit(entry, now, elapsed, dirOk);
         }
       }
-      return;
+      return true;
     }
 
     // 3. Mid-hold catch-up: catch ALL unheld active holds overlapping touchLane
     if (!isFlickSwipe) {
+      let caughtAny = false;
       for (let i = activeNoteCursor; i < notes.length; i += 1) {
         const entry = notes[i];
         if (entry.at > elapsed) break;
-        if (entry.isHold && !entry.resolved && entry.headState !== 'pending' && !entry.holding && elapsed <= entry.endAt + timing.holdEndLateGood) {
+        if (entry.isHold && !entry.resolved && entry.headState !== 'pending' && !entry.holding && elapsed <= entry.endAt + timing.holdEndLateBad) {
           const sp = samplePathAt(entry.points, elapsed);
           const off = JUDGE_LANE_OFFSET_LONG + extraRadius;
           if (touchLane >= sp.lane - off && touchLane <= sp.lane + sp.w + off) {
@@ -4494,10 +4665,13 @@
             entry.lastSparkAt = now;
             spawnTapBurst(sp.lane, entry.critical, true, sp.w);
             triggerLaneFlash(sp.lane, entry.critical, sp.w);
+            caughtAny = true;
           }
         }
       }
+      return caughtAny;
     }
+    return false;
   }
 
   // ====== SONG SELECT, READY SCREEN & PRE-LIVE INTRO INTERACTIONS ======
@@ -4585,6 +4759,9 @@
       diff.audioLeadInMs = parsed.audioLeadInMs;
       diff.sv = parsed.sv || [[0, 1.0]];
       diff.custom = true;
+      // A user-imported chart replaces the official one in memory; after launch it must not write records
+      // or unlock HOPE/ADIEU/YOUNITHM (same rule as AUTO spectator mode).
+      diff.imported = true;
       playSe('happy');
       renderSongSelect();
     } catch (err) {
@@ -4656,29 +4833,25 @@
     }
   }
   $('clear-retry')?.addEventListener('click', () => {
+    if (pendingBossUnlock) {
+      // The earned unlock is a one-time story beat: the anomaly takes over instead of a plain retry.
+      runBossUnlockSequence();
+      return;
+    }
     primeLiveSongAudio();
     triggerWhiteFlash();
     launchLiveWithIntro();
   });
-  $('clear-quit')?.addEventListener('click', () => {
+  function leaveResultScreen() {
     if (pendingBossUnlock) {
-      pendingBossUnlock = false;
-      bossState.younithmUnlocked = true;
-      saveBossState();
-      stopRhythm();
-      playCutscene('charts/YOUNITHM_UNLOCK.mp4', () => {
-        autoLiveEnabled = false;
-        selectSong('younithm');
-        primeLiveSongAudio();
-        triggerWhiteFlash();
-        show('rhythm');
-      });
+      runBossUnlockSequence();
       return;
     }
     stopRhythm();
     setSongSelectMode('select');
     show('songselect');
-  });
+  }
+  $('clear-quit')?.addEventListener('click', leaveResultScreen);
   $('rhythm-pause-btn')?.addEventListener('click', openPause);
   $('pause-resume')?.addEventListener('click', resumeFromPause);
   $('pause-retry')?.addEventListener('click', openRetryModal);
@@ -4765,6 +4938,9 @@
         lane,
         startX: event.clientX,
         startY: event.clientY,
+        lastX: event.clientX,
+        lastY: event.clientY,
+        lastMoveAt: performance.now(),
         flicked: false,
       });
       setPadState();
@@ -4776,13 +4952,25 @@
       const normX = clientPointToNormX(event.clientX, event.clientY);
       pt.lane = Math.max(0, Math.min(12, normX * 12));
       setPadState();
+      // Re-arm the flick once the finger has rested (>=100ms without movement). Previously a touch could
+      // flick only once, so a slide whose finger drifted early could never flick its tail without lifting.
+      // Continuous slide-following motion never re-arms, so it cannot fire early tail flicks.
+      const tNow = performance.now();
+      if (pt.flicked && tNow - pt.lastMoveAt >= 100) {
+        pt.flicked = false;
+        pt.startX = pt.lastX;
+        pt.startY = pt.lastY;
+      }
+      pt.lastMoveAt = tNow;
+      pt.lastX = event.clientX;
+      pt.lastY = event.clientY;
       const dx = event.clientX - pt.startX;
       const dy = event.clientY - pt.startY;
       if (!pt.flicked && Math.hypot(dx, dy) >= 14) {
-        pt.flicked = true;
+        const hitFlick = strike12k(pt.lane, 0, true, dx, dy);
         pt.startX = event.clientX;
         pt.startY = event.clientY;
-        strike12k(pt.lane, 0, true);
+        if (hitFlick) pt.flicked = true;
       }
     });
     const releaseTouch = (event) => {
@@ -4836,6 +5024,13 @@
       setSongSelectMode(shouldStartCountdown ? 'ready' : ssMode);
       if (shouldStartCountdown) startReadyCountdown(10);
       if (songData.audioUrl && audioState.enabled) void preloadSongBuffer(songData.audioUrl);
+      // An ADIEU FC/AP whose unlock cutscene never played (app killed on the result screen)
+      if (bossState.unlockPending && !bossState.younithmUnlocked && !cutsceneActive) {
+        cancelReadyCountdown();
+        window.setTimeout(() => {
+          if (screen === 'songselect' && bossState.unlockPending && !cutsceneActive) runBossUnlockSequence();
+        }, 450);
+      }
     }
     if (target === 'rhythm' && !running) {
       launchLiveWithIntro();
@@ -4926,6 +5121,16 @@
       return true;
     }
     if (screen === 'rhythm') {
+      // End banner -> jump to the result instead of discarding it; result -> same as 「继续」
+      // (keeps an earned YOUNITHM unlock from being skipped by the Android back key).
+      if (pendingResultFn) {
+        pendingResultFn();
+        return true;
+      }
+      if (rhythmScreen?.dataset.livePhase === 'result') {
+        leaveResultScreen();
+        return true;
+      }
       setSongSelectMode('select');
       show('songselect');
       return true;

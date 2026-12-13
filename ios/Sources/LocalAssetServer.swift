@@ -22,7 +22,8 @@ final class LocalAssetServer {
         }
         stop()
 
-        let preferredPorts: [UInt16] = Array(41893...41905)
+        // Current port first: the page origin (and its localStorage) is tied to it.
+        let preferredPorts: [UInt16] = [port] + Array(41893...41905).filter { $0 != port }
         for candidate in preferredPorts {
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
@@ -34,10 +35,9 @@ final class LocalAssetServer {
                 let readySemaphore = DispatchSemaphore(value: 0)
                 var didStart = false
 
-                newListener.stateUpdateHandler = { [weak self] state in
+                newListener.stateUpdateHandler = { state in
                     switch state {
                     case .ready:
-                        self?.port = candidate
                         didStart = true
                         readySemaphore.signal()
                     case .failed, .cancelled:
@@ -53,6 +53,7 @@ final class LocalAssetServer {
 
                 let waitResult = readySemaphore.wait(timeout: .now() + 2.0)
                 if waitResult == .success && didStart {
+                    self.port = candidate // written on the caller's (main) thread only
                     self.listener = newListener
                     return true
                 }
