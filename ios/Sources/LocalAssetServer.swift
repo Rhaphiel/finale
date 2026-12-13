@@ -22,8 +22,9 @@ final class LocalAssetServer {
         }
         stop()
 
-        // Current port first: the page origin (and its localStorage) is tied to it.
-        let preferredPorts: [UInt16] = [port] + Array(41893...41905).filter { $0 != port }
+        // Current port first (preserves localStorage origin), then a few fallbacks with fast timeout
+        // so launch can never stall the main thread if iPadOS/VPN blocks loopback listeners.
+        let preferredPorts: [UInt16] = [port] + [41893, 41894, 41895, 41896].filter { $0 != port }
         for candidate in preferredPorts {
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
@@ -34,13 +35,17 @@ final class LocalAssetServer {
                 let newListener = try NWListener(using: params)
                 let readySemaphore = DispatchSemaphore(value: 0)
                 var didStart = false
+                var signaled = false
 
                 newListener.stateUpdateHandler = { state in
+                    guard !signaled else { return }
                     switch state {
                     case .ready:
                         didStart = true
+                        signaled = true
                         readySemaphore.signal()
-                    case .failed, .cancelled:
+                    case .waiting, .failed, .cancelled:
+                        signaled = true
                         readySemaphore.signal()
                     default:
                         break
@@ -51,7 +56,7 @@ final class LocalAssetServer {
                 }
                 newListener.start(queue: queue)
 
-                let waitResult = readySemaphore.wait(timeout: .now() + 2.0)
+                let waitResult = readySemaphore.wait(timeout: .now() + 0.45)
                 if waitResult == .success && didStart {
                     self.port = candidate // written on the caller's (main) thread only
                     self.listener = newListener

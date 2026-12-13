@@ -33,6 +33,7 @@ xcrun --sdk iphoneos swiftc \
   -framework Network \
   -o "$APP_DIR/$APP_NAME" \
   "$IOS_DIR/Sources/LocalAssetServer.swift" \
+  "$IOS_DIR/Sources/AssetSchemeHandler.swift" \
   "$IOS_DIR/Sources/GameViewController.swift" \
   "$IOS_DIR/Sources/AppDelegate.swift"
 

@@ -3,11 +3,16 @@ import UIKit
 import WebKit
 
 final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+    private static let customEntryURL = URL(string: "rankfinale://app/index.html")!
+
     private var server: LocalAssetServer?
+    private var schemeHandler: AssetSchemeHandler?
     private var webView: WKWebView!
-    /// Port the page was loaded from. The origin (and therefore localStorage, i.e. all save data) is
-    /// bound to it, so the asset server must come back on this same port after a suspension.
+    /// Port the page was loaded from when using LocalAssetServer. The origin (and localStorage) is bound to it.
     private var loadedPort: UInt16 = 0
+    private var usingCustomScheme = false
+    private var pageLoaded = false
+    private var loadWatchdog: DispatchWorkItem?
 
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -26,13 +31,15 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
         }
         let assetServer = LocalAssetServer(rootURL: assetsURL)
         self.server = assetServer
-        let serverReady = assetServer.start()
+        let handler = AssetSchemeHandler(rootURL: assetsURL)
+        self.schemeHandler = handler
 
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.websiteDataStore = .default()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
+        config.setURLSchemeHandler(handler, forURLScheme: "rankfinale")
 
         // Disable iOS pinch/double-tap zoom & long-press callout while preserving <input> editing
         let iosGuardJS = """
@@ -48,7 +55,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
         )
 
         let wv = WKWebView(frame: view.bounds, configuration: config)
-        wv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        wv.translatesAutoresizingMaskIntoConstraints = false
         wv.navigationDelegate = self
         wv.uiDelegate = self
         wv.isOpaque = false
@@ -62,6 +69,12 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
         wv.allowsBackForwardNavigationGestures = false
         wv.allowsLinkPreview = false
         view.addSubview(wv)
+        NSLayoutConstraint.activate([
+            wv.topAnchor.constraint(equalTo: view.topAnchor),
+            wv.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            wv.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            wv.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
         self.webView = wv
 
         NotificationCenter.default.addObserver(
@@ -83,16 +96,39 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
             object: nil
         )
 
-        if serverReady {
+        // Primary: try localhost HTTP server (preserves existing save origin).
+        // If localhost cannot start or fails/stalls (VPN, proxy, Local Network restriction, port conflict),
+        // seamlessly fall back to the zero-network in-process `rankfinale://app/index.html` scheme handler.
+        if assetServer.start() {
+            usingCustomScheme = false
             loadedPort = assetServer.port
-            wv.load(URLRequest(url: assetServer.entryURL))
+            loadEntry(url: assetServer.entryURL, armFallbackWatchdog: true)
         } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                guard let self = self, let srv = self.server, srv.start() else { return }
-                self.loadedPort = srv.port
-                self.webView?.load(URLRequest(url: srv.entryURL))
-            }
+            switchToCustomScheme()
         }
+    }
+
+    private func loadEntry(url: URL, armFallbackWatchdog: Bool) {
+        pageLoaded = false
+        loadWatchdog?.cancel()
+        loadWatchdog = nil
+        webView?.load(URLRequest(url: url))
+        if armFallbackWatchdog {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self = self, !self.pageLoaded, !self.usingCustomScheme else { return }
+                self.switchToCustomScheme()
+            }
+            loadWatchdog = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: work)
+        }
+    }
+
+    private func switchToCustomScheme() {
+        guard !usingCustomScheme || !pageLoaded else { return }
+        usingCustomScheme = true
+        loadedPort = 0
+        server?.stop()
+        loadEntry(url: Self.customEntryURL, armFallbackWatchdog: false)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -103,6 +139,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
     }
 
     deinit {
+        loadWatchdog?.cancel()
         NotificationCenter.default.removeObserver(self)
         server?.stop()
     }
@@ -120,22 +157,63 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
     }
 
     private func restartServerIfNeeded() {
-        guard let server = server, server.start() else { return }
-        // start() retries the current port first; only if the OS really refused it do we move the page,
-        // because every relative fetch (songs, SE, cover art) would otherwise hit a dead port.
-        if server.port != loadedPort, let wv = webView {
+        if usingCustomScheme { return }
+        guard let server = server else { return }
+        if !server.start() {
+            switchToCustomScheme()
+            return
+        }
+        // start() retries the current port first; only if the OS really refused it do we move the page.
+        if server.port != loadedPort {
             loadedPort = server.port
-            wv.load(URLRequest(url: server.entryURL))
+            loadEntry(url: server.entryURL, armFallbackWatchdog: true)
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if usingCustomScheme {
+            pageLoaded = true
+            loadWatchdog?.cancel()
+            loadWatchdog = nil
+            return
+        }
+        // Guard against VPN/proxy intercepting 127.0.0.1 with an empty/error page:
+        // only accept localhost load once `#game` is confirmed present in the DOM.
+        webView.evaluateJavaScript("Boolean(document.getElementById('game'))") { [weak self] val, _ in
+            guard let self = self else { return }
+            if (val as? Bool) == true {
+                self.pageLoaded = true
+                self.loadWatchdog?.cancel()
+                self.loadWatchdog = nil
+            } else if !self.usingCustomScheme {
+                self.switchToCustomScheme()
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if !usingCustomScheme {
+            switchToCustomScheme()
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if !pageLoaded && !usingCustomScheme {
+            switchToCustomScheme()
         }
     }
 
     /// WebContent process killed (memory pressure while decoding songs, or a crash): without this the
     /// WKWebView stays blank/black forever. Reload; progress is in localStorage.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if usingCustomScheme {
+            loadEntry(url: Self.customEntryURL, armFallbackWatchdog: false)
+            return
+        }
         restartServerIfNeeded()
-        if let server = server {
+        if !usingCustomScheme, let server = server {
             loadedPort = server.port
-            webView.load(URLRequest(url: server.entryURL))
+            loadEntry(url: server.entryURL, armFallbackWatchdog: true)
         }
     }
 
@@ -176,7 +254,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
             return
         }
         let scheme = url.scheme?.lowercased() ?? ""
-        if scheme == "about" || scheme == "blob" || scheme == "data" {
+        if scheme == "rankfinale" || scheme == "about" || scheme == "blob" || scheme == "data" {
             decisionHandler(.allow)
             return
         }
