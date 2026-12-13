@@ -325,7 +325,7 @@
   }
 
   function formatStoryText(text) {
-    return String(text || '').replace(/<Player>/g, getPlayerName());
+    return String(text || '').replace(/<Player>/g, () => getPlayerName());
   }
 
   const EP1_META = {
@@ -1084,6 +1084,8 @@
     unlockState.ep2Unlocked = false;
     autoLiveEnabled = false;
     autoLiveRun = false;
+    anomalyReplayEnabled = false;
+    anomalyReplayRun = false;
     pendingBossUnlock = false;
     abortCutscene();
     selectedDiffBySong.you_and_aizu = 'hard';
@@ -1761,6 +1763,8 @@
   const AUTO_LIVE_RELEASE_MS = Date.parse('2027-01-15T12:00:00+08:00');
   let autoLiveEnabled = false;
   let autoLiveRun = false;
+  let anomalyReplayEnabled = false;
+  let anomalyReplayRun = false;
 
   function isPostRelease(nowMs = Date.now()) {
     return nowMs >= AUTO_LIVE_RELEASE_MS;
@@ -1775,6 +1779,17 @@
     return !isPostRelease(nowMs) || isChartCleared(songId, diffId);
   }
 
+  function syncAnomalyUi() {
+    const btn = $('ss-ready-anomaly-btn');
+    const lbl = $('ss-anomaly-btn-label');
+    if (!btn || !songData) return;
+    const showAnomaly = Boolean(bossState.younithmUnlocked && songData.id === 'you_and_aizu' && selectedDiff === 'master');
+    btn.hidden = !showAnomaly;
+    if (!showAnomaly) return;
+    btn.setAttribute('aria-pressed', String(Boolean(anomalyReplayEnabled)));
+    if (lbl) lbl.textContent = anomalyReplayEnabled ? '异象 开' : '异象 关';
+  }
+
   function syncAutoLiveUi() {
     const btn = $('ss-ready-auto-btn');
     const lbl = $('ss-auto-btn-label');
@@ -1787,12 +1802,14 @@
     if (lbl) {
       lbl.textContent = !allowed ? 'AUTO' : (autoLiveEnabled ? 'AUTO ON' : 'AUTO OFF');
     }
+    syncAnomalyUi();
   }
 
   // 10-Second Auto-Start Ready Countdown (after Episode 1)
   let pendingReadyCountdown = false;
   let readyCountdownTimer = 0;
-  let readyCountdownEndAt = 0;
+  let readyCountdownRemainMs = 0;
+  let readyCountdownLastTickAt = 0;
   let readyCountdownDurationMs = 10000;
 
   function cancelReadyCountdown() {
@@ -1800,7 +1817,8 @@
       window.clearInterval(readyCountdownTimer);
       readyCountdownTimer = 0;
     }
-    readyCountdownEndAt = 0;
+    readyCountdownRemainMs = 0;
+    readyCountdownLastTickAt = 0;
     const box = $('ready-auto-countdown');
     if (box) box.hidden = true;
   }
@@ -1808,7 +1826,8 @@
   function startReadyCountdown(seconds = 10) {
     cancelReadyCountdown();
     readyCountdownDurationMs = seconds * 1000;
-    readyCountdownEndAt = performance.now() + readyCountdownDurationMs;
+    readyCountdownRemainMs = readyCountdownDurationMs;
+    readyCountdownLastTickAt = performance.now();
     const box = $('ready-auto-countdown');
     const txt = $('ready-countdown-text');
     const fill = $('ready-countdown-fill');
@@ -1818,13 +1837,19 @@
         cancelReadyCountdown();
         return;
       }
-      const remainMs = Math.max(0, readyCountdownEndAt - performance.now());
+      const nowMs = performance.now();
+      const dt = Math.max(0, nowMs - readyCountdownLastTickAt);
+      readyCountdownLastTickAt = nowMs;
+      // Pause countdown while player is inspecting/editing Settings or app is backgrounded
+      if (!settingsIsOpen() && !document.hidden) {
+        readyCountdownRemainMs = Math.max(0, readyCountdownRemainMs - dt);
+      }
+      const remainMs = readyCountdownRemainMs;
       const remainSec = Math.ceil(remainMs / 1000);
       if (txt) txt.textContent = `${remainSec} 秒后自动开始`;
       if (fill) fill.style.width = `${((remainMs / readyCountdownDurationMs) * 100).toFixed(1)}%`;
       if (remainMs <= 0) {
         cancelReadyCountdown();
-        if (settingsIsOpen()) closeSettingsModal();
         primeLiveSongAudio();
         triggerWhiteFlash();
         show('rhythm');
@@ -2040,9 +2065,12 @@
       done = true;
       activeCutscene = null;
       cutsceneActive = false;
-      if (cutsceneOverlay) cutsceneOverlay.hidden = true;
-      syncGlitchTicker();
-      onDone?.();
+      try {
+        onDone?.();
+      } finally {
+        if (cutsceneOverlay) cutsceneOverlay.hidden = true;
+        syncGlitchTicker();
+      }
     };
     const player = window.FinaleCutscene;
     if (!cutsceneOverlay || !cutsceneCanvas || !player || typeof player.play !== 'function') {
@@ -2088,17 +2116,19 @@
     songRecords[`${songId}:${diffId}`] = value;
   }
 
-  function selectSong(songId) {
+  function selectSong(songId, force = false) {
     if (!songCatalog[songId]) return;
-    if (songId === 'younithm' && !bossState.younithmUnlocked) return;
+    if (songId === 'younithm' && !bossState.younithmUnlocked && !force) return;
     activeSongId = songId;
     songData = songCatalog[songId];
     selectedDiff = selectedDiffBySong[songId] || songData.defaultDiff;
     if (!songData.diffs[selectedDiff]) selectedDiff = songData.defaultDiff;
-    renderSongSelect();
-    if (screen === 'songselect') {
-      syncBgmForScreen('songselect');
-      if (songData.audioUrl && audioState.enabled) void preloadSongBuffer(songData.audioUrl);
+    if (!force) {
+      renderSongSelect();
+      if (screen === 'songselect' && !cutsceneActive) {
+        syncBgmForScreen('songselect');
+        if (songData.audioUrl && audioState.enabled) void preloadSongBuffer(songData.audioUrl);
+      }
     }
   }
 
@@ -2272,7 +2302,7 @@
   };
 
   function renderSongSelect() {
-    if (!bossState.younithmUnlocked && activeSongId === 'younithm') {
+    if (!bossState.younithmUnlocked && !cutsceneActive && activeSongId === 'younithm') {
       activeSongId = 'you_and_aizu';
       songData = songCatalog.you_and_aizu;
       selectedDiff = selectedDiffBySong.you_and_aizu || 'hard';
@@ -2396,6 +2426,7 @@
   }
 
   const judgeSprites = {
+    AUTO: 'pjsk/live/judge_auto.png',
     PERFECT: 'pjsk/live/judge_perfect.png',
     GREAT: 'pjsk/live/judge_great.png',
     GOOD: 'pjsk/live/judge_good.png',
@@ -2820,12 +2851,18 @@
       && (finishStatus === 'fc' || finishStatus === 'ap')
       && !bossState.younithmUnlocked
     );
+    const earnedAnomalyReplay = Boolean(
+      anomalyReplayRun
+      && songData.id === 'you_and_aizu'
+      && diff.id === 'master'
+      && (finishStatus === 'fc' || finishStatus === 'ap')
+    );
     if (earnedBossUnlock) {
       // Persist the earned unlock immediately; the cutscene itself plays when the player leaves the result.
       bossState.unlockPending = true;
       saveBossState();
     }
-    pendingBossUnlock = Boolean(bossState.unlockPending && !bossState.younithmUnlocked);
+    pendingBossUnlock = Boolean((bossState.unlockPending && !bossState.younithmUnlocked) || earnedAnomalyReplay);
     // Render the unlock soundtrack while the end banner / result are on screen.
     if (pendingBossUnlock && audioState.enabled) void window.FinaleCutscene?.prepare?.('unlock');
     if (!spectatorOnly && songData.id === 'younithm' && finishStatus !== 'finish') {
@@ -2946,18 +2983,21 @@
   // (继续 / 再来一次 / back key) and a pending unlock left by an app kill all funnel through here.
   function runBossUnlockSequence() {
     pendingBossUnlock = false;
-    bossState.younithmUnlocked = true;
-    bossState.unlockPending = false;
-    saveBossState();
     stopRhythm();
     autoLiveEnabled = false;
-    // Decode YOUNITHM while the cutscene plays so the forced live starts on time.
+    // Keep bossState.unlockPending=true & bossState.younithmUnlocked=false during the first-time cutscene
+    // so an app kill/reload mid-cutscene replays the unlock sequence and forced first live cleanly.
+    selectSong('younithm', true);
+    populateIntroOverlay();
     const bossSong = songCatalog.younithm;
     if (bossSong?.audioUrl && audioState.enabled) {
       evictSongBuffersExcept(bossSong.audioUrl);
       void preloadSongBuffer(bossSong.audioUrl);
     }
     playCutscene('unlock', () => {
+      bossState.younithmUnlocked = true;
+      bossState.unlockPending = false;
+      saveBossState();
       selectSong('younithm');
       primeLiveSongAudio();
       triggerWhiteFlash();
@@ -3227,6 +3267,8 @@
     tick();
   }
 
+  let introPausedInBg = false;
+
   function clearIntroTimers() {
     window.clearTimeout(introTimer);
     window.clearTimeout(introFadeTimer);
@@ -3235,6 +3277,7 @@
     introTimer = 0;
     introFadeTimer = 0;
     endBannerTimer = 0;
+    introPausedInBg = false;
     pendingResultFn = null;
   }
 
@@ -3297,6 +3340,8 @@
     const diff = getActiveDiff();
     if ($('intro-watermark-img')) $('intro-watermark-img').src = songData.jacket;
     if ($('intro-jacket-img')) $('intro-jacket-img').src = songData.jacket;
+    if ($('stage-bg-jacket')) $('stage-bg-jacket').src = songData.jacket;
+    if ($('stage-bg-reflect')) $('stage-bg-reflect').src = songData.jacket;
     const box = $('intro-jacket-box');
     if (box) box.className = `intro-jacket diff-${diff.id}`;
     if ($('intro-diff-label')) $('intro-diff-label').textContent = diff.label;
@@ -3323,6 +3368,37 @@
     applyGlitchTexts();
   }
 
+  function scheduleIntroFinish(delayMs = 2350) {
+    window.clearTimeout(introTimer);
+    window.clearTimeout(introFadeTimer);
+    introTimer = 0;
+    introFadeTimer = 0;
+    if (document.hidden) {
+      introPausedInBg = true;
+      return;
+    }
+    introPausedInBg = false;
+    introTimer = window.setTimeout(() => {
+      introTimer = 0;
+      if (screen !== 'rhythm' || running) return;
+      if (document.hidden) {
+        introPausedInBg = true;
+        return;
+      }
+      startOverlay?.classList.add('is-fading');
+      introFadeTimer = window.setTimeout(() => {
+        introFadeTimer = 0;
+        if (screen !== 'rhythm' || running) return;
+        if (document.hidden) {
+          startOverlay?.classList.remove('is-fading');
+          introPausedInBg = true;
+          return;
+        }
+        beginRhythm();
+      }, 420);
+    }, delayMs);
+  }
+
   function launchLiveWithIntro() {
     stopRhythm();
     // The FAILED soundtrack renders on the audio thread during the intro, so a boss fail plays it instantly.
@@ -3342,14 +3418,7 @@
       startOverlay.classList.add('is-animating');
     }
     if (rhythmScreen) rhythmScreen.dataset.livePhase = 'intro';
-    introTimer = window.setTimeout(() => {
-      if (screen !== 'rhythm' || running) return;
-      startOverlay?.classList.add('is-fading');
-      introFadeTimer = window.setTimeout(() => {
-        if (screen !== 'rhythm' || running) return;
-        beginRhythm();
-      }, 420);
-    }, 2350);
+    scheduleIntroFinish(2350);
   }
 
   // ====== MALODY SV (SCROLL VELOCITY) INTEGRAL ENGINE ======
@@ -3465,11 +3534,7 @@
     lastRenderedRank = '';
     const diff = getActiveDiff();
     autoLiveRun = Boolean(autoLiveEnabled && isAutoAllowedForChart(songData.id, diff.id));
-    const autoBadge = $('live-auto-badge');
-    if (autoBadge) {
-      autoBadge.hidden = !autoLiveRun;
-      autoBadge.textContent = isPostRelease() ? 'AUTO LIVE · 观赏模式' : 'AUTO LIVE';
-    }
+    anomalyReplayRun = Boolean(bossState.younithmUnlocked && songData.id === 'you_and_aizu' && diff.id === 'master' && anomalyReplayEnabled);
     activeLaneCount = 12;
     is12kMode = true;
     timing.beat = diff.beatMs || 333.333;
@@ -3616,7 +3681,6 @@
     }
     if (endBanner) endBanner.hidden = true;
     if (clearScreen) clearScreen.hidden = true;
-    if ($('live-auto-badge')) $('live-auto-badge').hidden = !autoLiveRun;
     if (rhythmScreen) rhythmScreen.dataset.livePhase = 'playing';
     noteField.dataset.active = 'true';
     rhythmValues();
@@ -3632,10 +3696,11 @@
   let lastTimingSprite = '';
 
   function showJudgement(label, now, timingOffset = 0) {
-    judgement = label;
+    const displayLabel = (autoLiveRun && label === 'PERFECT') ? 'AUTO' : label;
+    judgement = displayLabel;
     judgementExpiresAt = now + 520;
-    if (judgeImg && judgeSprites[label]) {
-      const want = judgeSprites[label];
+    if (judgeImg && judgeSprites[displayLabel]) {
+      const want = judgeSprites[displayLabel];
       if (lastJudgeSprite !== want) {
         lastJudgeSprite = want;
         judgeImg.src = want;
@@ -3643,7 +3708,7 @@
       if (judgeImg.hidden) judgeImg.hidden = false;
     }
     if (timingImg) {
-      if (liveSettings.showFastLate && (label === 'GREAT' || label === 'GOOD' || label === 'BAD') && Math.abs(timingOffset) > 12) {
+      if (!autoLiveRun && liveSettings.showFastLate && (label === 'GREAT' || label === 'GOOD' || label === 'BAD') && Math.abs(timingOffset) > 12) {
         const wantT = timingOffset > 0 ? 'pjsk/live/judge_fast.png' : 'pjsk/live/judge_late.png';
         if (lastTimingSprite !== wantT) {
           lastTimingSprite = wantT;
@@ -4732,6 +4797,11 @@
     autoLiveEnabled = !autoLiveEnabled;
     syncAutoLiveUi();
   });
+  $('ss-ready-anomaly-btn')?.addEventListener('click', () => {
+    if (!bossState.younithmUnlocked || songData.id !== 'you_and_aizu' || selectedDiff !== 'master') return;
+    anomalyReplayEnabled = !anomalyReplayEnabled;
+    syncAnomalyUi();
+  });
   $('ss-ready-settings-btn')?.addEventListener('click', openSettingsModal);
 
   // Top-right ≡ opens subtle Malody .mc & Audio utility modal
@@ -5150,11 +5220,24 @@
     if (document.hidden) {
       if (audioState.bgmEl) audioState.bgmEl.pause();
       setAutoplay(false);
-      if (screen === 'rhythm' && running && !paused) {
-        openPause();
+      setFastForward(false);
+      if (screen === 'rhythm') {
+        if (running && !paused) {
+          openPause();
+        } else if (!running && rhythmScreen?.dataset.livePhase === 'intro') {
+          window.clearTimeout(introTimer);
+          window.clearTimeout(introFadeTimer);
+          introTimer = 0;
+          introFadeTimer = 0;
+          startOverlay?.classList.remove('is-fading');
+          introPausedInBg = true;
+        }
       }
     } else {
       resumeAllAudio();
+      if (introPausedInBg && screen === 'rhythm' && !running && rhythmScreen?.dataset.livePhase === 'intro') {
+        scheduleIntroFinish(800);
+      }
     }
   });
   window.addEventListener('focus', () => {

@@ -25,8 +25,8 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
             return
         }
         let assetServer = LocalAssetServer(rootURL: assetsURL)
-        _ = assetServer.start()
         self.server = assetServer
+        let serverReady = assetServer.start()
 
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
@@ -83,8 +83,16 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
             object: nil
         )
 
-        loadedPort = assetServer.port
-        wv.load(URLRequest(url: assetServer.entryURL))
+        if serverReady {
+            loadedPort = assetServer.port
+            wv.load(URLRequest(url: assetServer.entryURL))
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                guard let self = self, let srv = self.server, srv.start() else { return }
+                self.loadedPort = srv.port
+                self.webView?.load(URLRequest(url: srv.entryURL))
+            }
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {

@@ -39,16 +39,65 @@
       { line: '对不起嘛，没事继续', who: '橘九' },
       { line: '把你们全侧了', who: '潦夜' },
     ],
-    // 群相册内容.xlsx「统一昵称」列（80 位）
+    // 排位群全体成员（624610786，共 455 位有效成员，去重后 453 个显示名；有群昵称按群昵称，无群昵称按用户名）
     nicknames: [
-      '映余生', '朝晖夕阳', '996', '1221', '鞍纸包鸡', '淼', '白雨', '春日影高手要乐奈', '七海', '祠',
-      '方便面', '无宇', '佑', '茜特菈莉', '锅包肉', '灰ノ魔女', '绘名吃松饼', '水森', '浅', '橘九',
-      '旷野江清', '潦夜', '流青', '流星雨', '轮椅漂移冠军', '那由多', 'コラプス', '七酒', '曲', '塩',
-      '水瓶', '若飞', '萨萨几', '失われた彩画', 'WhyTearIN', '下午茶', 'BlackRose', 'Annyan', '桐谷遥', '晚晴梦叶',
-      '希望闪若繁星', '洗衣机', '暹罗猫', '筱晴', 'aaa', '雪狐', '樱羽艾玛', 'Mexury', '雨宫优子', '真枣',
-      '宁宁可爱捏', '烛隐星渐', 'Amia', 'ATRI·Sirius', 'BlooDNYAA', '甲烷', 'CSCP0000', 'Ex_chong', 'Maple', 'Guy',
-      'H12838', 'Hiok', 'ket', 'Lament', '无笙', '心流', '木鱼花', 'Peng', 'pjoxy600', 'M子',
-      '月代雪', 'uu', 'X1Y4n', 'xlxt294', 'YanG', 'Yuki', 'zzz', 'Αμβροσιος', 'ねこさま', 'め',
+      "亚铁酱OvO（你群最弱🌸厨）", "ccx(南云绘名）", "梦菀", "冷晴", "沐仙", "chengzi", "池澈", "Холодная луна",
+      "💀💀💀💀💀💀💀💀💀", "乳糖酸ちゃん・∇・）～不排位了（？）～", "璨星终落", "雨泣", "ItzRDAqwq", "云朵龙卷风", "［］", "-MUNUM-",
+      "凌（肘击高三中）", "玖姚笙", "凌晓璇", "イカ焼き", "无名氏", "Guy bot⑨lowiro ˶╹ꇴ╹˶ ) ～", "冬开开开开开", "玻璃心",
+      "罗移", "大猫", "鞍纸包鸡", "春日影高手要乐奈", "MH丨天海春香", "逼罗猫？！", "海露花", "Hans Lüdemann",
+      "渝", "轮椅漂移冠军", "チップ", "七酒（排位练歌，大师段不是本人）", "QuiQ", "R", "机器hoo1号", "琉海",
+      "肝帝夏雨", "沂磊", "火因土成墨木卯", "三日月踘", "天马司bot五号机", "siηgularity", "小纪神", "WhyTearIN",
+      "该怎么描述你呢", "shaaaovo", "木杏", "洋仔和乐乐", "送分bot", "一ノ瀬凌@ccbc 没定级", "雨", "fql",
+      "光钻", "日月", "电流", "ickちゃん推し", "阿光", "幸福刑", "🌼困困送分bot♪（钻1守门员）", "吾亦醉汝何",
+      "Mayuri", "没有手速", "蔡徐坤的QQ账号", "Ny-Ao", "Lin", "Luachra", "闪闪发光心动不已-尊师The Guru", "一二三四五六七",
+      "The Soul of Wind", "蒼月雫", "小赵ouo", "氵木风", "病娇•喵玖澪Mioikurin❤️", "零度2.3.9", "网恋ena被骗1w付费水", "jss",
+      "羊", "雪落", "🕛🕕", "梓欣（排到apd自动-1星）", "叶漓", "鹿目圆", "小醚", "鸭鸭(＞ ‸ ＜)",
+      "StarsOnEarth_星映天下", "梨", "栞葉るり", "CSCP0000（平板送修中，勇闯手机排位）", "清流柚（最高钻石2，目前白金段送分中）", "已hide", "vv", "pjoxy600（六兆年apd&psi apd诋毁者)",
+      "pjoxy600", "X1Y4n", "Catcats", "潦夜（肘击高三中", "反了", "晚晴梦叶@Ccle/Litaa♫/βlαnoir☆", "雨晴るる", "安酱",
+      "馄饨馅饺子", "桃夭夭", "雨-rain_（幽法ma爱好者）", "A.n.a.", "彼方云城i🍃", "月湾", "求求了让我ap吧", "前方50米发现咲希的冰冰袜",
+      "Amia", "anTiCube", "mnr世一推", "羽屿屿屿", "火坤面", "Hana", "清秋", "想成为怪兽",
+      "白鸟", "幽屋少女@711", "88900a", "Kurakuen", "平安是福", "0zhouyq", "Nathan100", "h00",
+      "梦野辉夜", "unatt", "阳彡初夏（钻石冲大师求放过）", "现生较忙潜水致歉", "陈水水", "時雨羽衣（新手1）", "Jankey", "卷心菜",
+      "M.cy★炎伤", "小白菜往下掉", "L16YE", "1", "张雨欣", "227", "面包｜已开学", "好饿呀，好困呀",
+      "ralw", "水母猫", "CaTairitsu520", "Lishu（树里）", "洗猫机（代烤森对话12r-14r/人）", "灰ノ魔女", "#99CCFF", "semtex（纯纯的菜",
+      "音游嘛，重在听歌（", "🍁💯（。", "穗恋. ~喵", "hojstyer/16岁的心脏紫谱诋毁者", "ね", "Applebird", "非", "乌野黄毛耳钉男内部爱",
+      "雀魂麻将酱", "黄金憨憨（小师", "Star1th（大师1）", "空气", "tsqn", "橋", "空空（军训狂魔版）（mas+apd fc余13）", "光反_GF",
+      "几何Nickube", "迷路猫", "我和中二联动和解了...真的", "离岸", "1Daylight1", "可晴", "TearJerker", "Fronsmia·Mapemorn",
+      "忧伤马迎秋/Ptlzz（等待复活）", "霞燄旖旎", "world.search (you) ;", "Zephyrs", "block", "300", "小梦", "那由多（国烤排位诋毁者",
+      "GT_Terest", "Rika", "a9", "柒旧", "PokyWe／真秘传100+ / APD32-制霸", "绚音夕七", "小小唯", "Wakakaka@Pomelo720",
+      "派蒙", "呃", "eveee", "水温探测bot", "锅包肉", "GT_YX沅绪", "Yuki", "KaguraAmou",
+      "0FDR0@TLS", "Carrot（高三牲版）", "婭婭", "𝙃𝙞𝙤𝙠", "鸡苗", "唯唯猫", "H12838/老手工作人员（新手1）", "soul",
+      "枕梦梦梦梦梦", "积木", "沐七", "葵", "にこ刷刷", "一般路过猫猫", "GREAT 0001", "珈百璃の堕落",
+      "陳浩南", "肥屎宝宝", "Lunatica", "！。喿喿。！", "TITXNIX", "『侑』（マスター*たくさん）", "Saker", "skyhigh173",
+      "yourenset", "𝕾𝖑𝖊𝖊𝖕", "刃心", "にゃくす@抹茶拿铁", "ra16594的M子(舞大将取得!)", "夜晚韩中（新手）", "ininiSUU-ovo", "Lia＝Fail",
+      "Y01na/希望闪若繁星", "うま！", "IMAWANOKIWA", "繁星祈愿", "Taruer", "喵轩", "斗转星移", "虾滑zi-大师",
+      "Q劈财", "۶•͈⚇•͈♡", "chcp65001", "于于小哈", "可颂.", "神樂坂 🎀伊茈茜🎀🍥", "提佛喜欢睡觉", "再起不能的失败",
+      "望月肥波", "XT", "xwsb", "MSC丶 无笙", "震惊.jpg", "受诱0萨萨几", "雪棉豆沙", "夏野夜椰喵（休眠版）",
+      "光翼Ⅰ MST♬轻语", "szk", "白云", "Asakaze （34+fc 14/?)", "木二", "璃梨子", "✿", "Art逸风",
+      "煊泠", "NANXI", "ebqaq", "YanG(幽法ma诋毁者)", "Peng", "言浅-_- （小号言深", "Desire", "Yuki喝温白开",
+      "mnr", "wlbj233", "wwwwha", "Ethan=^ω^=", "湖湖", "null（新手工作人员）", "橘九/owo（xhs11317369549）", "stoorz",
+      "阿光重度依赖", "Q群管家", "宵崎奏", "LxBot", "花凤（大师）", "榨汁机想睡大觉", "菠萝（感冒好麻烦", "Ani",
+      "卷卷 玩玩玩玩", "超铀元素", "airi！", "门人之艮（手拇）", "ENdeAring", "𐎼𐎠𐎱𐎹𐎢𐎫𐎠", "saikou", "hhh",
+      "8.32", "派PaI", "哦吼吼", "Kocatia", "貓尾草", "Kozorio", "曲喵", "柳林（钻1 练习apd中）",
+      "#8888cc", "透群友@Event1de", "振东震动真冬", "星降る夜と一輪の花", "泠韵", "嘿嘿喵", "梦尽天明（有事请私信）", "奶茶鼠",
+      "白鹭胡桃", "究极鸽子（新手-1）", "比如某只白鸟", "看看小鸽", "雪猪王", "薯条猫", "綤觌", "恩",
+      "山鸠", "Equfix", "angoxhx磨炼中求别踢", "日月光华", "kkkkkket咪（群小透明", "NNNNNNNNN", "白日梦想家", "め",
+      "梦色融解", "夜.yc", "kata（送分bot）", "Yorz_73", "焦糖咪多（被腱鞘炎肘击版）", "yyyyyyy", "单身", "Estrella",
+      "你是准备吗", "Wu.", "LLawlietKr(大师)", "Psl", "Strrrffe！", "猫和耗儿", "胡萝卜说白了就是白萝卜", "zzz",
+      "996", "Nagiha", "两斤糖", "たきれ", "pj枣sk600（六兆年apd诋毁者）（冬枣赞誉者）", "Tvion", "xInheart", "tsugumi",
+      "H.Y", "aaa", "凉面夹饼", "拿出手机上台阶", "砂锅鹅（谁都打不过", "M5", "abyss.(语喵版)", "Play Like You Never Did Before.",
+      "鹅鹅本鹅", "除草剂", "花里みのり", "花花", "青从", "星港", "沃要打舞萌", "小羊羔",
+      "散々な日々🗡️🛡️🔪x27", "Ooooooooo", "贵妃爱跳水", "安熙", "Cans＆flying_罐羽✨", "ASAH1ZEZT", "lrku", "七个字",
+      "理勿(底层白金", "qwq", "conflict", "Stormy丶EYE", "18181", "写作悔恨的未来♪", "芝士：扣5打一把舞萌dx", "明日l.y.",
+      "晓星", "棗 イロハ", "夕阴阴阴", "黑暗优子!!!!", "樱花雨", "꧁༺༃༒༃༻꧂", "vmv", "全网最区的赤红",
+      "apple", "BCC仓鼠", "我是可爱小萌新破滅落", "虹月", "海海的⑦", "猫粮", "愛される妄想.六十一", "星薙 雨",
+      "绘名捏捏酱☆铃木羽那", "Event1de", "肥妖婆", "菜菜的小黑白", "请别让这份情感枯竭", "／", "洛离", "静渊OvO",
+      "关春日", "无判", "猪妞红包发不停", "BR1GHTNESS", "两不睡菌", "y.@抖音求真", "llb", "桃兔雨詩@萝莉",
+      "神代类大魔王", "気蛸咕咕", "葉月", "小狗", "𝓢𝓮𝓵𝓹𝓸𝓷𝓽𝓪", "汐", "回忆终幕表", "蓝某人（送分版）",
+      "fffdccJQi", "木亶", "幽幽子", "Salt", "APbot", "可怜BOT", "Yurisaki", "Sakura",
+      "尼菲谢BOT", "花嘿嘿", "筱晴.aaa", "MT_Flow_心流", "malveillance", "默默无闻", "miku", "唧",
+      "古明地一心", "浅", "不会起名（上学中）", "illusion", "🤗", "MingYuu", "ATRI·Sirius", "苹果派🍎",
+      "很社恐不怎么发言", "大潘儿", "贝鳞", "是板鸭酱不是酱板鸭", "這就是我註定的結局嗎。",
     ],
   };
 
@@ -756,45 +805,103 @@
     const R = rng(500);
     const PASTEL = ['103, 240, 214', '255, 143, 208', '185, 166, 255', '143, 216, 255', '255, 214, 120'];
 
-    // --- nickname "stars": the group grows with the day counter ---
+    // --- nickname "stars": 3-layer depth-field galaxy so all ~455 members shine cleanly ---
+    const STAR_LAYERS = [
+      { weight: 600, size: 13.5, maxW: 132, alpha: 0.34, glow: 16, glowDy: 11, color: 'rgba(116, 128, 166, 1)', wobScale: 0.42 },
+      { weight: 700, size: 17.5, maxW: 170, alpha: 0.56, glow: 26, glowDy: 17, color: 'rgba(94, 106, 146, 1)', wobScale: 0.70 },
+      { weight: 700, size: 23, maxW: 232, alpha: 0.95, glow: 42, glowDy: 26, color: 'rgba(66, 76, 114, 1)', wobScale: 1.0 },
+      { weight: 900, size: 34, maxW: 360, alpha: 1.00, glow: 96, glowDy: 40, color: '#1fbfa1', wobScale: 1.0 },
+    ];
     const names = CONTENT.nicknames.slice();
     for (let i = names.length - 1; i > 0; i -= 1) {
       const j = Math.floor(R() * (i + 1));
       [names[i], names[j]] = [names[j], names[i]];
     }
-    // Base positions on an ellipse, then a deterministic relaxation pass pushes overlapping labels
-    // apart and out of the DAY counter box. Widths are estimated per glyph class (no font metrics needed).
-    const estW = (text, size) => Array.from(text).reduce((w, ch) => w + (/[\u2E80-\uFFEF]/.test(ch) ? 1.06 : 0.78), 0) * size;
-    const stars = names.map((nm, i) => {
-      const a = i * 2.39996 + R() * 0.5;
-      const rx = lerp(430, 900, Math.sqrt(R()));
+    const estW = (text, size) => Array.from(text).reduce((w, ch) => w + (/[\u2E80-\uFFEF]/.test(ch) ? 1.04 : 0.72), 0) * size;
+
+    const totalN = names.length;
+    const nearTarget = Math.min(78, Math.max(13, Math.round(totalN * 0.17)));
+    const midTarget = Math.min(150, Math.round(Math.max(0, totalN - nearTarget) * 0.40));
+    const farTarget = Math.max(0, totalN - nearTarget - midTarget);
+
+    // Assign depth layer per chronological arrival order:
+    // First 13 founding members sit on Layer 2 (Near); remaining members interleave across all 3 layers.
+    const layerOfOrder = new Array(totalN);
+    let nearLeft = Math.max(0, nearTarget - Math.min(13, totalN));
+    let midLeft = midTarget;
+    let farLeft = farTarget;
+    for (let i = 0; i < totalN; i += 1) {
+      if (i < 13) {
+        layerOfOrder[i] = 2;
+      } else {
+        const rem = farLeft + midLeft + nearLeft;
+        const pick = R() * rem;
+        if (pick < farLeft) {
+          layerOfOrder[i] = 0;
+          farLeft -= 1;
+        } else if (pick < farLeft + midLeft) {
+          layerOfOrder[i] = 1;
+          midLeft -= 1;
+        } else {
+          layerOfOrder[i] = 2;
+          nearLeft -= 1;
+        }
+      }
+    }
+
+    // 1) Place Layer 2 (Near focal stars) + Player first with fast pairwise repulsion (~80 items, < 2ms).
+    const nearStars = [];
+    let nearIdx = 0;
+    for (let i = 0; i < totalN; i += 1) {
+      if (layerOfOrder[i] !== 2) continue;
+      const nm = names[i];
+      const spec = STAR_LAYERS[2];
+      const a = nearIdx * 2.39996 + R() * 0.45;
+      nearIdx += 1;
+      const rx = lerp(430, 895, Math.sqrt(R()));
       const ry = lerp(250, 470, Math.sqrt(R()));
-      const size = 21 + R() * 9;
-      return {
+      nearStars.push({
         name: nm,
+        layer: 2,
         bx: Math.cos(a) * rx,
         by: Math.sin(a) * ry,
-        w: estW(nm, size) + 26,
-        h: size + 34, // label + glow dot above it
-        wob: 6 + R() * 14,
+        w: Math.min(estW(nm, spec.size), spec.maxW) + 22,
+        h: spec.size + 32,
+        wob: (7 + R() * 8) * spec.wobScale,
         ph: R() * TAU,
         col: PASTEL[i % PASTEL.length],
-        size,
+        size: spec.size,
+        maxW: spec.maxW,
         order: i,
-      };
-    });
-    stars.push({ name: player, bx: 520, by: 300, w: estW(player, 34) + 18, h: 64, wob: 6, ph: 1, col: '103, 240, 214', size: 34, order: -1, me: true });
-    for (let iter = 0; iter < 110; iter += 1) {
-      for (let i = 0; i < stars.length; i += 1) {
-        const p = stars[i];
-        for (let j = i + 1; j < stars.length; j += 1) {
-          const q = stars[j];
+      });
+    }
+    const meStar = {
+      name: player,
+      layer: 3,
+      bx: 520,
+      by: 300,
+      w: Math.min(estW(player, 34), 360) + 24,
+      h: 64,
+      wob: 6,
+      ph: 1,
+      col: '103, 240, 214',
+      size: 34,
+      maxW: 360,
+      order: -1,
+      me: true,
+    };
+    nearStars.push(meStar);
+
+    for (let iter = 0; iter < 65; iter += 1) {
+      for (let i = 0; i < nearStars.length; i += 1) {
+        const p = nearStars[i];
+        for (let j = i + 1; j < nearStars.length; j += 1) {
+          const q = nearStars[j];
           const dx = q.bx - p.bx;
           const dy = q.by - p.by;
           const ox = (p.w + q.w) / 2 + 16 - Math.abs(dx);
-          const oy = (p.h + q.h) / 2 + 10 - Math.abs(dy);
+          const oy = (p.h + q.h) / 2 + 12 - Math.abs(dy);
           if (ox <= 0 || oy <= 0) continue;
-          // separate along the cheaper axis; the player's own label never moves
           const wp = p.me ? 0 : q.me ? 1 : 0.5;
           const wq = 1 - wp;
           if (oy < ox) {
@@ -808,22 +915,117 @@
           }
         }
       }
-      for (const p of stars) {
+      for (const p of nearStars) {
         if (p.me) continue;
-        // keep clear of the DAY counter / growth line and inside the 1920x1080 safe frame
-        if (Math.abs(p.bx) < 400 + p.w / 2 && p.by > -260 - p.h / 2 && p.by < 230 + p.h / 2) {
-          const toTop = p.by + 260 + p.h / 2;
-          const toBottom = 230 + p.h / 2 - p.by;
-          const toSide = 400 + p.w / 2 - Math.abs(p.bx);
+        if (Math.abs(p.bx) < 418 + p.w / 2 && p.by > -262 - p.h / 2 && p.by < 236 + p.h / 2) {
+          const toTop = p.by + 262 + p.h / 2;
+          const toBottom = 236 + p.h / 2 - p.by;
+          const toSide = 418 + p.w / 2 - Math.abs(p.bx);
           const m = Math.min(toTop, toBottom, toSide);
           if (m === toSide) p.bx += (p.bx >= 0 ? 1 : -1) * toSide;
           else if (m === toTop) p.by -= toTop;
           else p.by += toBottom;
         }
-        p.bx = clamp(p.bx, -940 + p.w / 2, 940 - p.w / 2);
-        p.by = clamp(p.by, -505 + p.h / 2, 515 - p.h / 2);
+        p.bx = clamp(p.bx, -935 + p.w / 2, 935 - p.w / 2);
+        p.by = clamp(p.by, -505 + p.h / 2, 512 - p.h / 2);
       }
     }
+
+    // 2) Build staggered hex-grid slots for Mid (layer 1) & Far (layer 0), preferring gaps between Near stars.
+    function buildLatticeSlots(pitchX, pitchY, offX, offY, padX, padY, clearW, clearTop, clearBot, avoidList, avoidY) {
+      const slots = [];
+      const xMin = -945 + padX;
+      const xMax = 945 - padX;
+      const yMin = -518 + padY;
+      const yMax = 518 - padY;
+      let rowIdx = 0;
+      for (let y = yMin + offY; y <= yMax; y += pitchY, rowIdx += 1) {
+        const stagger = (rowIdx % 2) * (pitchX * 0.5);
+        for (let x = xMin + offX + stagger; x <= xMax; x += pitchX) {
+          const bx = clamp(x + (R() - 0.5) * pitchX * 0.30, xMin, xMax);
+          const by = clamp(y + (R() - 0.5) * pitchY * 0.32, yMin, yMax);
+          if (Math.abs(bx) < clearW && by > clearTop && by < clearBot) continue;
+          if (Math.abs(bx - 520) < 170 && Math.abs(by - 300) < 56) continue;
+          let minClear = 999;
+          for (let k = 0; k < avoidList.length; k += 1) {
+            const a = avoidList[k];
+            const dx = Math.max(0, Math.abs(bx - a.bx) - (a.w * 0.5 + 32));
+            const dy = Math.max(0, Math.abs(by - a.by) - avoidY);
+            const d = dx + dy * 2.4;
+            if (d < minClear) minClear = d;
+          }
+          slots.push({ bx, by, score: minClear + R() * 14 });
+        }
+      }
+      // Prefer open gaps with high clearance from focal Near stars, then shuffle the top chosen pool
+      slots.sort((a, b) => b.score - a.score);
+      return slots;
+    }
+
+    const midPool = buildLatticeSlots(162, 38, 64, 14, 86, 26, 420, -258, 238, nearStars, 26);
+    const midSlots = midPool.slice(0, Math.max(midTarget, 1));
+    for (let i = midSlots.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(R() * (i + 1));
+      [midSlots[i], midSlots[j]] = [midSlots[j], midSlots[i]];
+    }
+
+    const farPool = buildLatticeSlots(134, 32, 0, 0, 70, 20, 412, -252, 232, nearStars, 20);
+    const farSlots = farPool.slice(0, Math.max(farTarget, 1));
+    for (let i = farSlots.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(R() * (i + 1));
+      [farSlots[i], farSlots[j]] = [farSlots[j], farSlots[i]];
+    }
+
+    let farIdx = 0;
+    let midIdx = 0;
+    const farStars = [];
+    const midStars = [];
+
+    for (let i = 0; i < totalN; i += 1) {
+      const layer = layerOfOrder[i];
+      if (layer === 2) continue;
+      const nm = names[i];
+      const spec = STAR_LAYERS[layer];
+      const col = PASTEL[i % PASTEL.length];
+      const ph = R() * TAU;
+      if (layer === 0) {
+        const sl = farSlots[farIdx % farSlots.length] || { bx: (R() - 0.5) * 1700, by: (R() - 0.5) * 940 };
+        const wrap = farIdx >= farSlots.length ? 1 : 0;
+        farIdx += 1;
+        farStars.push({
+          name: nm,
+          layer: 0,
+          bx: sl.bx + (wrap ? (R() - 0.5) * 44 : 0),
+          by: sl.by + (wrap ? (R() - 0.5) * 18 : 0),
+          wob: (4 + R() * 6) * spec.wobScale,
+          ph,
+          col,
+          size: spec.size,
+          maxW: spec.maxW,
+          order: i,
+        });
+      } else {
+        const sl = midSlots[midIdx % midSlots.length] || { bx: (R() - 0.5) * 1650, by: (R() - 0.5) * 900 };
+        const wrap = midIdx >= midSlots.length ? 1 : 0;
+        midIdx += 1;
+        midStars.push({
+          name: nm,
+          layer: 1,
+          bx: sl.bx + (wrap ? (R() - 0.5) * 52 : 0),
+          by: sl.by + (wrap ? (R() - 0.5) * 22 : 0),
+          wob: (6 + R() * 8) * spec.wobScale,
+          ph,
+          col,
+          size: spec.size,
+          maxW: spec.maxW,
+          order: i,
+        });
+      }
+    }
+
+    // Pre-sorted back-to-front by layer (0 -> 1 -> 2 -> 3) so draw calls only switch g.font 4 times per frame.
+    const stars = [...farStars, ...midStars, ...nearStars];
+    const starFadeSpan = Math.max(3, Math.round(totalN * 0.03));
 
     // --- warp streaks ---
     const streaks = Array.from({ length: 220 }, (_, i) => ({
@@ -1112,21 +1314,22 @@
     function dayValue(t) {
       return Math.max(1, Math.round(1 + (CONTENT.days - 1) * dayProgress(t)));
     }
-    // 「从十几个人到四百多人」: 13 names at DAY 1, every name by DAY 500 (continuous, for fade-ins)
+    // 「从十几个人到四百多人」: 13 names at DAY 1, all ~455 members shining at 100% by DAY 500
     function populationAt(t) {
-      return lerp(13, CONTENT.nicknames.length, Math.pow(dayProgress(t), 1.15));
+      return lerp(13, totalN + starFadeSpan, Math.pow(dayProgress(t), 1.08));
     }
     function starAlpha(s, t) {
       if (s.me) return E.outCubic(seg(t, 4.2, 4.7));
       if (s.order < 13) return E.outCubic(seg(t, 2.5 + s.order * 0.05, 3.0 + s.order * 0.05));
-      return E.outCubic(clamp((populationAt(t) - s.order) / 3));
+      return E.outCubic(clamp((populationAt(t) - s.order) / starFadeSpan));
     }
 
     function starPos(s, t, warp) {
       let x = cx + s.bx * u + Math.sin(t * 0.8 + s.ph) * s.wob * u;
       let y = cy + s.by * u + Math.cos(t * 0.7 + s.ph) * s.wob * u;
       if (warp > 0) {
-        const k = 1 + E.inExpo(warp) * 5;
+        const depthBoost = s.layer === 0 ? 3.2 : s.layer === 1 ? 4.2 : 5.2;
+        const k = 1 + E.inExpo(warp) * depthBoost;
         x = cx + (x - cx) * k;
         y = cy + (y - cy) * k;
       }
@@ -1139,30 +1342,49 @@
       const day = dayValue(t);
       const textFade = 1 - E.inCubic(seg(t, 6.75, 7.2));
 
-      // nickname stars
+      // nickname stars (batched by depth layer: only 4 g.font switches per frame for 60/120fps)
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       const fadeW = 1 - warp;
       if (fadeW > 0.01) {
-        for (const s of stars) {
+        let curLayer = -1;
+        let spec = null;
+        for (let i = 0; i < stars.length; i += 1) {
+          const s = stars[i];
           const a = starAlpha(s, t);
           if (a <= 0.01) continue;
           const { x, y } = starPos(s, t, warp);
-          const pop = 1 + 0.25 * (1 - a);
-          g.globalAlpha = a * fadeW;
-          const gsz = (s.me ? 96 : 46) * u * pop;
-          g.drawImage(glowSprite(s.col, 64), x - gsz / 2, y - gsz / 2 - (s.me ? 40 : 30) * u, gsz, gsz);
-          g.font = `${s.me ? 900 : 700} ${s.size * u}px ${SANS}`;
-          g.fillStyle = s.me ? '#1fbfa1' : 'rgba(96, 106, 140, 0.9)';
-          g.fillText(s.name, x, y);
+          if (warp > 0 && (x < -240 * u || x > W + 240 * u || y < -90 * u || y > H + 90 * u)) continue;
+          if (s.layer !== curLayer) {
+            curLayer = s.layer;
+            spec = STAR_LAYERS[curLayer];
+            g.font = `${spec.weight} ${spec.size * u}px ${SANS}`;
+            g.fillStyle = spec.color;
+          }
+          const pop = 1 + 0.22 * (1 - a);
+          const la = a * fadeW * spec.alpha;
+          g.globalAlpha = la;
+          const gsz = spec.glow * u * pop;
+          g.drawImage(glowSprite(s.col, 64), x - gsz / 2, y - gsz / 2 - spec.glowDy * u, gsz, gsz);
+          g.fillText(s.name, x, y, spec.maxW * u);
         }
         g.globalAlpha = 1;
       }
 
-      // DAY counter
+      // Soft central luminous veil so DAY 500 & subtitle stay crystal clear over 455 stars
       if (textFade > 0) {
         const appear = E.outCubic(seg(t, 2.55, 3.1));
         const lock = Math.exp(-Math.pow((t - 5.62) / 0.12, 2));
+        g.save();
+        g.globalAlpha = appear * textFade * 0.72;
+        const veil = g.createRadialGradient(cx, cy + 5 * u, 90 * u, cx, cy + 5 * u, 470 * u);
+        veil.addColorStop(0, 'rgba(255,255,255,0.96)');
+        veil.addColorStop(0.62, 'rgba(248,251,255,0.72)');
+        veil.addColorStop(1, 'rgba(248,251,255,0)');
+        g.fillStyle = veil;
+        g.fillRect(cx - 480 * u, cy - 330 * u, 960 * u, 660 * u);
+        g.restore();
+
         g.save();
         g.globalAlpha = appear * textFade;
         g.translate(cx, cy - 20 * u);
@@ -1273,17 +1495,25 @@
         const alpha = clamp(lt * 6) * (1 - E.inQuad(seg(lt, 0.78, 1)));
         drawBubble(g, b, x, y, sc, alpha);
       }
-      // nickname stars streaking out at the start
+      // nickname stars streaking out at the start (layer-batched + off-screen culled)
       const warp = seg(t, 6.85, 7.6);
       if (warp < 1) {
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        for (const s of stars) {
+        let curLayer = -1;
+        let spec = null;
+        for (let i = 0; i < stars.length; i += 1) {
+          const s = stars[i];
           const { x, y } = starPos(s, t, warp);
-          g.globalAlpha = (1 - warp) * 0.9 * starAlpha(s, t);
-          g.fillStyle = s.me ? '#1fbfa1' : 'rgba(96, 106, 140, 0.9)';
-          g.font = `700 ${s.size * u}px ${SANS}`;
-          g.fillText(s.name, x, y);
+          if (x < -240 * u || x > W + 240 * u || y < -90 * u || y > H + 90 * u) continue;
+          if (s.layer !== curLayer) {
+            curLayer = s.layer;
+            spec = STAR_LAYERS[curLayer];
+            g.font = `${spec.weight} ${spec.size * u}px ${SANS}`;
+            g.fillStyle = spec.color;
+          }
+          g.globalAlpha = (1 - warp) * 0.9 * spec.alpha * starAlpha(s, t);
+          g.fillText(s.name, x, y, spec.maxW * u);
         }
         g.globalAlpha = 1;
       }

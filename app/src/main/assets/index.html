@@ -12,12 +12,12 @@
   <meta name="theme-color" content="#67f0d6">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'">
   <title>排位群终章</title>
-  <link rel="stylesheet" href="ui.css?v=35">
-  <script defer src="quiz_bank.js?v=35"></script>
-  <script defer src="charts/you_and_aizu.js?v=35"></script>
-  <script defer src="charts/younithm.js?v=35"></script>
-  <script defer src="cutscene.js?v=35"></script>
-  <script defer src="app.js?v=35"></script>
+  <link rel="stylesheet" href="ui.css?v=39">
+  <script defer src="quiz_bank.js?v=39"></script>
+  <script defer src="charts/you_and_aizu.js?v=39"></script>
+  <script defer src="charts/younithm.js?v=39"></script>
+  <script defer src="cutscene.js?v=39"></script>
+  <script defer src="app.js?v=39"></script>
 </head>
 <body>
   <main id="game" aria-label="排位群终章">
@@ -541,6 +541,9 @@
                     <svg class="ss-gear-svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.49.49 0 0 0-.49-.42h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.58.23-1.12.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.51.39 1.05.71 1.63.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.58-.23 1.12-.55 1.63-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/></svg>
                   </button>
                 </div>
+                <button type="button" id="ss-ready-anomaly-btn" class="ss-anomaly-btn" aria-pressed="false" data-se="decide" hidden>
+                  <span id="ss-anomaly-btn-label">异象 关</span>
+                </button>
               </div>
             </div>
           </div>
@@ -553,7 +556,6 @@
       <h1 id="rhythm-title" class="sr-only">四键节奏练习</h1>
 
       <!-- Top HUD: Left Score Rank + Rainbow SCORE Bar | Right LIFE 1000 + Pause || -->
-      <div class="live-auto-badge" id="live-auto-badge" hidden>AUTO LIVE</div>
       <header class="live-hud-top">
         <div class="live-score-cluster">
           <div class="score-rank-wrap">
