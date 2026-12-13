@@ -1403,10 +1403,11 @@
       return { ...defaultLiveSettings };
     }
   })();
-  // Exact Project SEKAI 60fps reference timing constants (ms) — 5-tier PERFECT/GREAT/GOOD/BAD/MISS
+  // Exact OpenSekai Atlas (MIT) 60fps reference timing & playback engine
+  const OSE = window.OpenSekaiEngine;
   const timing = {
     beat: 480,
-    lead: Math.round(5507 / liveSettings.speed),
+    lead: Math.round(OSE ? OSE.noteDisplayOffsetTimeMs(liveSettings.speed) : (5507 / liveSettings.speed)),
     firstNote: 1800,
     hitWindow: 125.0,
     normalPerfect: 41.7,
@@ -1428,11 +1429,13 @@
     holdEndLateBad: 141.7,
     hitLine: 73.47,
   };
-  // Exact Project SEKAI shipped lane-widening tolerances (OpenSekai Atlas JudgeTuning.Shipped)
-  // Every chart runs on the unified 12-lane highway (0..12); 4K notes are 3 lanes wide ([0..3],[3..6],[6..9],[9..12]).
-  const JUDGE_LANE_OFFSET_NORMAL = 1.25;
-  const JUDGE_LANE_OFFSET_LONG = 1.5;
-  const JUDGE_LANE_OFFSET_FLICK = 1.5;
+  const JUDGE_LANE_OFFSET_NORMAL = OSE ? OSE.JUDGE_TUNING.NORMAL_LANE_OFFSET : 1.25;
+  const JUDGE_LANE_OFFSET_LONG = OSE ? OSE.JUDGE_TUNING.LONG_LANE_OFFSET : 1.5;
+  const JUDGE_LANE_OFFSET_FLICK = OSE ? OSE.JUDGE_TUNING.FLICK_LANE_OFFSET : 1.5;
+  const liveClock = OSE ? new OSE.LiveClock() : null;
+  const pendingTouchEvents = [];
+  const judgedTouchTimes = new Map();
+  let lastInputFrameNow = 0;
 
   function getNoteLaneOffset(note) {
     if (note.flick || note.tailFlick) return JUDGE_LANE_OFFSET_FLICK;
@@ -1440,14 +1443,15 @@
     return JUDGE_LANE_OFFSET_NORMAL;
   }
 
-  // Official PJSK flick direction rule: up-flick accepts any swipe direction;
-  // left/right flick downgrades PERFECT -> GREAT if swiped clearly opposite.
   function isFlickDirectionValid(dir, dx, dy) {
-    if (!dir || dir === 'up') return true;
-    const ady = Math.abs(dy || 0);
-    if (dir === 'left') return !(dx > 6 && dx > ady * 0.45);
-    if (dir === 'right') return !(dx < -6 && -dx > ady * 0.45);
-    return true;
+    if (!OSE) {
+      if (!dir || dir === 'up') return true;
+      const ady = Math.abs(dy || 0);
+      if (dir === 'left') return !(dx > 6 && dx > ady * 0.45);
+      if (dir === 'right') return !(dx < -6 && -dx > ady * 0.45);
+      return true;
+    }
+    return OSE.FlickGesture.tryUpdate(dx || 0, dy || -20, OSE.REFERENCE_FRAME_SECONDS, dir, 0.01).trueDirection;
   }
 
   function calcScoreRank(sc) {
@@ -2572,7 +2576,7 @@
         startHtmlSongFallback(url, seq);
         return;
       }
-      const curElapsed = performance.now() - startedAt;
+      const curElapsed = liveClock ? liveClock.musicMs : (performance.now() - startedAt);
       const audioPosSec = (curElapsed - activeAudioLeadInMs) / 1000;
       if (audioPosSec >= buf.duration - 0.05) return;
       try {
@@ -2692,7 +2696,8 @@
   }
 
   function applyLiveSettings() {
-    timing.lead = Math.round(5507 / liveSettings.speed);
+    // Exact OpenSekai / Project SEKAI speed curve (LiveConfig.NoteDisplayOffsetTimeFor)
+    timing.lead = Math.round(OSE ? OSE.noteDisplayOffsetTimeMs(liveSettings.speed) : (5507 / liveSettings.speed));
     // Invisible soft-edge top clip mask for Upper Hidden (no black box blocking lane/jacket!)
     const yTopPct = 64 / 560 * 100;
     const yJudgePct = 411.4 / 560 * 100;
@@ -3009,21 +3014,26 @@
 
   applyLiveSettings();
 
+  // OpenSekai center-lane coverage test: laneStart=lane, laneEnd=lane+w-1, widened by offset (1.25 / 1.5)
   function isSpanPressed(lane, w = 1, offset = JUDGE_LANE_OFFSET_LONG) {
-    const minL = lane - offset;
-    const maxL = lane + w + offset;
+    const laneStart = lane;
+    const laneEnd = lane + Math.max(1, w) - 1;
+    const minC = laneStart - offset;
+    const maxC = laneEnd + offset;
     for (const pt of activeTouches12k.values()) {
-      if (pt.lane >= minL && pt.lane <= maxL) return true;
+      const cLane = pt.centerLane != null ? pt.centerLane : (pt.lane - 0.5);
+      if (cLane >= minC && cLane <= maxC) return true;
     }
     for (const c of heldKeys) {
+      // 4K key column c covers lanes [c*3 .. c*3+2], center = c*3 + 1.0
       const kMin = c * 3;
-      const kMax = kMin + 3;
-      if (kMax >= minL && kMin <= maxL) return true;
+      const kMax = c * 3 + 2;
+      if (kMax >= minC && kMin <= maxC) return true;
     }
     for (const z of heldKeys12k) {
       const zMin = z * 2;
-      const zMax = zMin + 2;
-      if (zMax >= minL && zMin <= maxL) return true;
+      const zMax = z * 2 + 1;
+      if (zMax >= minC && zMin <= maxC) return true;
     }
     return false;
   }
@@ -3224,9 +3234,17 @@
   function finishResumeNow() {
     cancelResumeCountdown();
     if (running && paused) {
-      startedAt += performance.now() - pausedAt;
+      const nowPerf = performance.now();
+      startedAt += nowPerf - pausedAt;
+      if (liveClock) {
+        liveClock.lastPerfMs = nowPerf;
+        liveClock.rateScale = 1;
+        liveClock.waitRemainingMs = 0;
+        liveClock.drift.reset();
+      }
+      pendingTouchEvents.length = 0;
       paused = false;
-      startLiveSongAt(performance.now() - startedAt);
+      startLiveSongAt(liveClock ? liveClock.musicMs : (nowPerf - startedAt));
       frameId = requestAnimationFrame(drawRhythm);
     }
   }
@@ -3327,6 +3345,9 @@
     heldKeys12k.clear();
     pointerLanes.clear();
     activeTouches12k.clear();
+    pendingTouchEvents.length = 0;
+    judgedTouchTimes.clear();
+    if (liveClock) liveClock.reset(performance.now());
     setPadState();
   }
 
@@ -3582,7 +3603,10 @@
         : [];
       const flickDir = liveSettings.mirror ? mirrorFlickDir(src.flick) : (src.flick || '');
       const tailFlickDir = liveSettings.mirror ? mirrorFlickDir(src.tailFlick) : (src.tailFlick || '');
+      const tailEndPt = isHold && pts ? pts[pts.length - 1] : { lane, w };
+      const flickDistPx = OSE ? OSE.JUDGE_TUNING.flickDistanceCssPx(96) : 3.15;
       const entry = {
+        chartOrder: notes.length,
         type: src.type || (isHold ? 'slide' : 'tap'),
         lane,
         w,
@@ -3594,11 +3618,17 @@
         points: pts,
         critical: Boolean(src.critical),
         flick: flickDir,
+        flickArmed: false,
         headTrace: Boolean(src.headTrace),
         tailTrace: Boolean(src.tailTrace),
         tailCritical: Boolean(src.tailCritical || src.critical),
         tailFlick: tailFlickDir,
+        flickTailJudge: (isHold && tailFlickDir && OSE)
+          ? OSE.createFlickTailJudge(tailEndPt.lane, tailEndPt.w || 1, tailFlickDir, src.endAt, flickDistPx)
+          : null,
         headState: 'pending', // 'pending' | 'hit' | 'missed'
+        holdState: 'scrolling', // OpenSekai LongNote.Body: 'scrolling' | 'input' | 'last' | 'release'
+        graceStartedAt: 0,
         holding: false,
         lastHeldAt: 0,
         ticks,
@@ -3668,6 +3698,10 @@
     running = true;
     paused = false;
     startedAt = performance.now();
+    pendingTouchEvents.length = 0;
+    judgedTouchTimes.clear();
+    lastInputFrameNow = startedAt;
+    if (liveClock) liveClock.reset(startedAt);
     if (startOverlay) {
       startOverlay.hidden = true;
       startOverlay.classList.remove('is-fading');
@@ -3688,7 +3722,7 @@
   let lastJudgeSprite = '';
   let lastTimingSprite = '';
 
-  function showJudgement(label, now, timingOffset = 0) {
+  function showJudgement(label, now, timingOffset = 0, desc = null) {
     const displayLabel = (autoLiveRun && label === 'PERFECT') ? 'AUTO' : label;
     judgement = displayLabel;
     judgementExpiresAt = now + 520;
@@ -3701,8 +3735,12 @@
       if (judgeImg.hidden) judgeImg.hidden = false;
     }
     if (timingImg) {
-      if (!autoLiveRun && liveSettings.showFastLate && (label === 'GREAT' || label === 'GOOD' || label === 'BAD') && Math.abs(timingOffset) > 12) {
-        const wantT = timingOffset > 0 ? 'pjsk/live/judge_fast.png' : 'pjsk/live/judge_late.png';
+      const justHalf = OSE ? OSE.ON_TIME_HALF_MS : 8.333;
+      const isFastLate = desc
+        ? (desc === 'FAST' || desc === 'LATE')
+        : (Math.abs(timingOffset) > justHalf);
+      if (!autoLiveRun && liveSettings.showFastLate && (label === 'GREAT' || label === 'GOOD' || label === 'BAD') && isFastLate) {
+        const wantT = (desc ? desc === 'FAST' : timingOffset > 0) ? 'pjsk/live/judge_fast.png' : 'pjsk/live/judge_late.png';
         if (lastTimingSprite !== wantT) {
           lastTimingSprite = wantT;
           timingImg.src = wantT;
@@ -3726,13 +3764,16 @@
   laneGeo.yVanish = laneGeo.yTop - (laneGeo.yJudge - laneGeo.yTop) * laneGeo.r / (1 - laneGeo.r);
   laneGeo.yVanishSvg = 64 - (411.4 - 64) * laneGeo.r / (1 - laneGeo.r);
 
-  // Exact Project SEKAI (fumen.MP4) perspective projection: s(Δ) = r^(Δ / lead), clamped cleanly right past judge line
+  // Exact OpenSekai / Project SEKAI exponential approach projection (LiveConfig.GetNoteViewProgress):
+  // linearProgress = 1 - visDelta / timing.lead (0 at top spawn, 1 at judge line)
+  // viewProgress = 1.06^((min(p, 2) - 1) * 45), hidden if <= 0.04
   function projectNote(visDelta) {
-    const ratio = visDelta / timing.lead;
-    const s = Math.min(1.06, Math.max(laneGeo.r, Math.pow(laneGeo.r, ratio)));
+    const linearProgress = 1 - visDelta / Math.max(1, timing.lead);
+    const vp = OSE ? OSE.getNoteViewProgress(linearProgress) : Math.pow(laneGeo.r, visDelta / Math.max(1, timing.lead));
+    const s = vp <= 0 ? 0 : Math.min(1.12, vp);
     const yPct = laneGeo.yVanish + s * (laneGeo.yJudge - laneGeo.yVanish);
     const trackW = s * laneGeo.wJudge;
-    return { s, yPct, trackW };
+    return { s, yPct, trackW, visible: vp > 0 };
   }
 
   function buildHoldRibbonPoints(lane, sHead, sTail) {
@@ -3919,7 +3960,7 @@
     return 'MISS';
   }
 
-  function resolveHoldTail(note, now, label, timingOffset = 0) {
+  function resolveHoldTail(note, now, label, timingOffset = 0, desc = null) {
     if (!running) return;
     // Also flush any unresolved ticks before tail resolves
     for (const tk of note.ticks) {
@@ -3940,6 +3981,8 @@
     }
     note.resolved = true;
     note.holding = false;
+    note.holdState = 'done';
+    if (note.flickTailJudge) note.flickTailJudge.clear();
     cleanupNoteNodes(note);
     const points = nextNotePoints(label);
     let seKey = 'livePerfect';
@@ -3971,8 +4014,10 @@
     }
     judgeCounts[label] += 1;
     if (label !== 'PERFECT' && label !== 'MISS') {
-      if (timingOffset > 0) timingCounts.fast += 1;
-      else timingCounts.late += 1;
+      const isFast = desc ? desc === 'FAST' : timingOffset > 0;
+      const isLate = desc ? desc === 'LATE' : timingOffset < 0;
+      if (isFast) timingCounts.fast += 1;
+      else if (isLate) timingCounts.late += 1;
     }
     bestCombo = Math.max(bestCombo, combo);
     score += points;
@@ -3982,26 +4027,196 @@
       spawnTapBurst(endPt.lane, Boolean(note.tailCritical || note.critical), false, endPt.w);
       if (soundEnabled) playSe(note.tailCritical ? 'liveCritical' : seKey, 0.72);
     }
-    showJudgement(label, now, timingOffset);
+    showJudgement(label, now, timingOffset, desc);
     checkBossLifeFail();
+  }
+
+  // Exact OpenSekai per-frame input pipeline:
+  // 1) Began presses -> 4-step LiveCandidatePipeline chord allocation (arms Flicks, judges Taps/Hold Heads)
+  // 2) Moved/Ended swipes -> FlickTailJudge for slide tail flicks + 5cm/s FlickGesture for standalone/trace flicks
+  // 3) Mid-hold catch-up for Began presses that didn't hit a tap/head
+  function processOpenSekaiInputFrame(now, elapsed) {
+    if (!OSE || !running || paused || autoLiveRun) {
+      pendingTouchEvents.length = 0;
+      lastInputFrameNow = now;
+      return;
+    }
+    const frameDtMs = Math.max(1, Math.min(100, now - lastInputFrameNow));
+    lastInputFrameNow = now;
+
+    const batch = pendingTouchEvents.splice(0);
+    const flickDistPx = OSE.JUDGE_TUNING.flickDistanceCssPx(96);
+
+    // Collect active candidate notes within judgeable lead (350 ms ahead, OpenSekai JudgeListLead)
+    const candidateNotes = [];
+    for (let i = activeNoteCursor; i < notes.length; i += 1) {
+      const n = notes[i];
+      if (n.resolved) continue;
+      if (n.at - elapsed > 350) break;
+      candidateNotes.push(n);
+    }
+
+    // --- Pass 1: Began presses through OpenSekai 4-step LiveCandidatePipeline ---
+    const beganInputs = [];
+    for (let i = 0; i < batch.length; i += 1) {
+      const ev = batch[i];
+      if (ev.phase !== 'began') continue;
+      const evMusicMs = liveClock
+        ? (liveClock.resolveInputMusicMs(ev.timeStamp, now) - liveSettings.offset)
+        : elapsed;
+      ev.musicMs = evMusicMs;
+      beganInputs.push({
+        touchId: ev.touchId,
+        centerLane: ev.centerLane,
+        musicMs: evMusicMs,
+        candidates: [],
+      });
+    }
+    if (beganInputs.length > 0) {
+      const assignments = OSE.allocatePressCandidates(beganInputs, candidateNotes, judgedTouchTimes, true);
+      const consumedTouches = new Set();
+      for (let i = 0; i < assignments.length; i += 1) {
+        if (!running) return;
+        const { input, note } = assignments[i];
+        if (note.resolved || note.headState !== 'pending') continue;
+        if (note.flick && !note.isHold) {
+          // OpenSekai FlickNote: press arms the flick; swipe completes it
+          note.flickArmed = true;
+          consumedTouches.add(input.touchId);
+        } else {
+          judgeSingleNoteHit(note, now, input.musicMs, true);
+          judgedTouchTimes.set(input.touchId, input.musicMs);
+          consumedTouches.add(input.touchId);
+        }
+      }
+      // Mid-hold catch-up for unconsumed presses landing on an unheld active bar
+      for (let i = 0; i < beganInputs.length; i += 1) {
+        const inp = beganInputs[i];
+        if (consumedTouches.has(inp.touchId)) continue;
+        for (let ni = 0; ni < candidateNotes.length; ni += 1) {
+          const entry = candidateNotes[ni];
+          if (!entry.isHold || entry.resolved || entry.headState === 'pending' || entry.holding) continue;
+          if (inp.musicMs > entry.endAt + OSE.LongEndJudgement.LATE_GOOD_MS) continue;
+          const sp = samplePathAt(entry.points, Math.max(entry.at, Math.min(entry.endAt, inp.musicMs)));
+          if (OSE.inWidenedRange(sp.lane, sp.w || 1, JUDGE_LANE_OFFSET_LONG, inp.centerLane)) {
+            entry.holding = true;
+            entry.holdState = 'input';
+            entry.graceStartedAt = 0;
+            entry.lastHeldAt = inp.musicMs;
+            entry.lastSparkAt = now;
+            spawnTapBurst(sp.lane, entry.critical, true, sp.w);
+            triggerLaneFlash(sp.lane, entry.critical, sp.w);
+          }
+        }
+      }
+    }
+
+    // --- Pass 2: Moved / Ended samples -> FlickTailJudge & Standalone/Trace Flick swipes ---
+    for (let i = 0; i < batch.length; i += 1) {
+      if (!running) return;
+      const ev = batch[i];
+      if (ev.phase === 'began') continue;
+      const evMusicMs = liveClock
+        ? (liveClock.resolveInputMusicMs(ev.timeStamp, now) - liveSettings.offset)
+        : elapsed;
+      const dtMs = ev.dtMs > 0 ? ev.dtMs : frameDtMs;
+
+      // 2a. Slide Flick Tails (OpenSekai FlickTailJudge: early-swipe arming + 50ms grace)
+      for (let ni = 0; ni < candidateNotes.length; ni += 1) {
+        if (!running) return;
+        const entry = candidateNotes[ni];
+        if (!entry.isHold || !entry.tailFlick || entry.resolved || entry.headState === 'pending' || !entry.flickTailJudge) continue;
+        const tailVerdict = entry.flickTailJudge.offer(
+          ev.touchId, ev.phase, ev.centerLane, ev.prevCenterLane, ev.domDx, ev.domDy, dtMs, evMusicMs,
+        );
+        if (tailVerdict) {
+          resolveHoldTail(entry, now, tailVerdict.label, tailVerdict.offsetMs, tailVerdict.desc);
+        }
+      }
+
+      // 2b. Standalone Flick / TraceFlick swipe velocity (5 cm/s over 1/60s reference window)
+      if (ev.phase === 'move' && (ev.domDx * ev.domDx + ev.domDy * ev.domDy) > 1e-6) {
+        const pt = activeTouches12k.get(ev.touchId);
+        if (pt) {
+          if (pt.flickWinStartMs == null) {
+            pt.flickWinStartMs = evMusicMs - dtMs;
+            pt.flickAccX = 0;
+            pt.flickAccY = 0;
+          }
+          pt.flickAccX += ev.domDx;
+          pt.flickAccY += ev.domDy;
+          const accElapsed = evMusicMs - pt.flickWinStartMs;
+          const accDist = Math.hypot(pt.flickAccX, pt.flickAccY);
+          if (accElapsed + 0.1 >= OSE.REFERENCE_FRAME_MS || accDist >= flickDistPx) {
+            const netX = pt.flickAccX;
+            const netY = pt.flickAccY;
+            pt.flickAccX = 0;
+            pt.flickAccY = 0;
+            pt.flickWinStartMs = evMusicMs;
+            const speedOk = (Math.hypot(netX, netY) / Math.max(accElapsed, 0.1)) >= (flickDistPx / OSE.REFERENCE_FRAME_MS);
+            if (speedOk && accDist > flickDistPx * 0.92) {
+              const checkLane = Number.isFinite(ev.prevCenterLane) ? ev.prevCenterLane : ev.centerLane;
+              // Find earliest unresolved standalone flick or trace-flick in lane + window
+              for (let ni = 0; ni < candidateNotes.length; ni += 1) {
+                const entry = candidateNotes[ni];
+                if (entry.resolved || entry.isHold || !entry.flick) continue;
+                const win = OSE.JudgeWindow.windowForNote(entry);
+                const noteMinusTouch = entry.at - evMusicMs;
+                if (!OSE.JudgeWindow.accepts(win, noteMinusTouch)) continue;
+                if (!OSE.inWidenedRange(entry.lane, entry.w || 1, JUDGE_LANE_OFFSET_FLICK, checkLane)
+                  && !OSE.inWidenedRange(entry.lane, entry.w || 1, JUDGE_LANE_OFFSET_FLICK, ev.centerLane)) continue;
+                const g = OSE.FlickGesture.tryUpdate(netX, netY, OSE.REFERENCE_FRAME_SECONDS, entry.flick, flickDistPx);
+                if (!g.passed) continue;
+                judgeSingleNoteHit(entry, now, evMusicMs, g.trueDirection);
+                judgedTouchTimes.set(ev.touchId, evMusicMs);
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      if (ev.phase === 'end' || ev.phase === 'cancel') {
+        judgedTouchTimes.delete(ev.touchId);
+      }
+    }
+
+    // --- Pass 3: Resident presence for active fingers on FlickTailJudge + endInputFrame settle ---
+    for (let ni = 0; ni < candidateNotes.length; ni += 1) {
+      if (!running) return;
+      const entry = candidateNotes[ni];
+      if (!entry.isHold || !entry.tailFlick || entry.resolved || entry.headState === 'pending' || !entry.flickTailJudge) continue;
+      for (const [tid, pt] of activeTouches12k.entries()) {
+        entry.flickTailJudge.offer(tid, 'stay', pt.centerLane, pt.centerLane, 0, 0, frameDtMs, elapsed);
+      }
+      const due = entry.flickTailJudge.endInputFrame(elapsed);
+      if (due) {
+        resolveHoldTail(entry, now, due.label, due.offsetMs, due.desc);
+      }
+    }
   }
 
   function drawRhythm(now) {
     if (!running) return;
-    // Ultra-smooth monotonic PLL to Web Audio hardware clock (max 0.5ms/frame glide -> ZERO visual twitching!)
-    if (songClockActive && seCtx && seCtx.state === 'running') {
-      const audioElapsed = (seCtx.currentTime - songClockZeroCtx) * 1000;
-      const expectedStartedAt = now - audioElapsed;
-      const drift = expectedStartedAt - startedAt;
-      if (Math.abs(drift) > 60) {
-        // Output route change / audio underrun: a 0.5ms/frame glide would need seconds to converge and
-        // judge every note off by the drift meanwhile. Snap once instead.
-        startedAt = expectedStartedAt;
-      } else if (Math.abs(drift) > 4) {
-        startedAt += Math.max(-0.5, Math.min(0.5, drift * 0.04));
+    // Exact OpenSekai monotonic AudioClockDrift (9-sample lower-quartile dead-band + 1%/2s slew, NEVER steps backwards)
+    let elapsed;
+    if (liveClock) {
+      let audioMs = null;
+      if (songClockActive && seCtx && seCtx.state === 'running') {
+        audioMs = (seCtx.currentTime - songClockZeroCtx) * 1000;
+      } else if (songAudioEl && !songAudioEl.paused && songAudioEl.currentTime > 0) {
+        audioMs = songAudioEl.currentTime * 1000 + activeAudioLeadInMs;
       }
+      const musicMs = liveClock.step(now, audioMs);
+      elapsed = musicMs - liveSettings.offset;
+    } else {
+      elapsed = (now - startedAt) - liveSettings.offset;
     }
-    const elapsed = (now - startedAt) - liveSettings.offset;
+
+    // Process queued pointer & keyboard events through OpenSekai's multi-touch pipeline before rendering!
+    processOpenSekaiInputFrame(now, elapsed);
+    if (!running) return;
+
     const nowPos = scrollPosAt(elapsed);
     const lastMoment = chartLastMoment;
     if (!songClockActive && !songAudioEl && !songData.audioUrl && elapsed >= nextBeat && nextBeat <= lastMoment) {
@@ -4119,11 +4334,14 @@
 
         const pressedNow = autoLiveRun ? (note.headState === 'hit') : isSpanPressed(curSpan.lane, curSpan.w, JUDGE_LANE_OFFSET_LONG);
 
-        // 0. Trace slide head auto-catch when finger/key is already touching the span
-        if (note.headState === 'pending' && note.headTrace && Math.abs(deltaHead) <= timing.normalPerfect && isSpanPressed(note.lane, note.w, JUDGE_LANE_OFFSET_NORMAL)) {
+        // 0. Trace slide head auto-catch (OpenSekai FrictionNote: ±5 frames = ±83.3ms contact window)
+        const traceWinMs = OSE ? OSE.CONTACT_WINDOW_MS : 83.333;
+        if (note.headState === 'pending' && note.headTrace && Math.abs(deltaHead) <= traceWinMs && isSpanPressed(note.lane, note.w, JUDGE_LANE_OFFSET_NORMAL)) {
           note.headState = 'hit';
+          note.holdState = 'input';
+          note.graceStartedAt = 0;
           note.holding = true;
-          note.lastHeldAt = now;
+          note.lastHeldAt = elapsed;
           note.lastSparkAt = now;
           const pts = nextNotePoints('PERFECT');
           combo += 1;
@@ -4134,26 +4352,28 @@
           rhythmValues(pts, true);
           spawnTapBurst(note.lane, note.critical, false, note.w);
           if (soundEnabled) playSe(note.critical ? 'liveCritical' : 'livePerfect', 0.72);
-          showJudgement('PERFECT', now, deltaHead);
+          showJudgement('PERFECT', now, deltaHead, 'JUST');
         }
 
         // 1. Hold Head miss -> do NOT kill the hold! Keep ribbon/ticks/tail active for mid-hold catch!
         if (note.headState === 'pending' && deltaHead < -timing.normalBad) {
           note.headState = 'missed';
+          note.holdState = pressedNow ? 'input' : 'release';
           nextNotePoints('MISS');
           combo = 0;
           judgeCounts.MISS += 1;
           life = Math.max(0, life - getLifePenalty('MISS'));
           rhythmValues();
-          showJudgement('MISS', now, 0);
+          showJudgement('MISS', now, 0, 'NONE');
           if (checkBossLifeFail()) {
             if (ctx) ctx.restore();
             return;
           }
         }
 
-        // 2. Active Hold Body & Mid-Hold Catch-Up
+        // 2. Active Hold Body & OpenSekai 50ms Last Grace (LongNote.Body.cs)
         if (note.headState !== 'pending') {
+          const graceMs = OSE ? OSE.HOLD_GRACE_MS : 50;
           if (pressedNow) {
             if (!note.holding) {
               note.holding = true;
@@ -4161,18 +4381,27 @@
               spawnTapBurst(curSpan.lane, note.critical, true, curSpan.w);
               triggerLaneFlash(curSpan.lane, note.critical, curSpan.w);
             }
-            note.lastHeldAt = now;
-          } else if (note.holding) {
-            // Flick tails MUST be swiped (releasing without swiping does not judge them)
+            note.holdState = 'input';
+            note.graceStartedAt = 0;
+            note.lastHeldAt = elapsed;
+          } else if (note.holdState === 'input') {
+            // Lost finger: enter 50ms Last grace before releasing (prevents accidental drops on handoff/zigzag)
+            note.holdState = 'last';
+            note.graceStartedAt = elapsed;
+          } else if (note.holdState === 'last' && elapsed - note.graceStartedAt > graceMs) {
+            note.holdState = 'release';
             note.holding = false;
           }
 
-          // 3. Intermediate Hold Ticks
+          // 3. Intermediate Hold Ticks (OpenSekai LongHoldCombo: caught if covered or inside 50ms Last grace)
           for (const tk of note.ticks) {
             if (tk.resolved) continue;
             if (elapsed >= tk.at) {
               tk.resolved = true;
-              const caughtTick = isSpanPressed(tk.lane, tk.w, JUDGE_LANE_OFFSET_LONG) || pressedNow || (now - note.lastHeldAt <= 55);
+              const caughtTick = pressedNow
+                || note.holdState === 'last'
+                || isSpanPressed(tk.lane, tk.w, JUDGE_LANE_OFFSET_LONG)
+                || (elapsed - note.lastHeldAt <= graceMs);
               if (caughtTick) {
                 const pts = nextNotePoints('PERFECT');
                 combo += 1;
@@ -4182,7 +4411,7 @@
                 score += pts;
                 rhythmValues(pts, true);
                 spawnTapBurst(tk.lane, note.critical, true, tk.w);
-                showJudgement('PERFECT', now, 0);
+                showJudgement('PERFECT', now, 0, 'JUST');
                 if (soundEnabled) playSe(note.critical ? 'liveCritical' : 'livePerfect', 0.42);
               } else {
                 nextNotePoints('MISS');
@@ -4190,7 +4419,7 @@
                 judgeCounts.MISS += 1;
                 life = Math.max(0, life - getLifePenalty('MISS', true));
                 rhythmValues();
-                showJudgement('MISS', now, 0);
+                showJudgement('MISS', now, 0, 'NONE');
                 if (checkBossLifeFail()) {
                   if (ctx) ctx.restore();
                   return;
@@ -4199,11 +4428,12 @@
             }
           }
 
-          // 4. Hold Tail Completion (NO tail release judgement on regular holds!)
+          // 4. Hold Tail Completion (NO tail release judgement on regular holds; FlickTailJudge handles flick tails!)
           if (!note.tailFlick) {
             if (deltaTail <= 0) {
               note.resolved = true;
               note.holding = false;
+              note.holdState = 'done';
               if (pressedNow) {
                 const endPt = note.points ? note.points[note.points.length - 1] : { lane: note.lane, w: note.w || 1 };
                 spawnTapBurst(endPt.lane, Boolean(note.tailCritical || note.critical), true, endPt.w);
@@ -4212,21 +4442,21 @@
             }
           } else if (autoLiveRun && deltaTail <= 0) {
             triggerLaneFlash(tailSpan.lane, Boolean(note.tailCritical || note.critical), tailSpan.w || 1);
-            resolveHoldTail(note, now, 'PERFECT', 0);
+            resolveHoldTail(note, now, 'PERFECT', 0, 'JUST');
             continue;
-          } else if (deltaTail < -timing.holdEndLateBad) {
-            resolveHoldTail(note, now, 'MISS', deltaTail);
+          } else if (deltaTail < -timing.holdEndLateGood) {
+            resolveHoldTail(note, now, 'MISS', deltaTail, 'NONE');
             continue;
           }
 
-          if (note.holding && now - note.lastSparkAt > 155) {
+          if (note.holding && note.holdState === 'input' && now - note.lastSparkAt > 155) {
             note.lastSparkAt = now;
             spawnTapBurst(curSpan.lane, note.critical, true, curSpan.w);
           }
         }
 
         visibleHolds.push({ note, visHeadRaw, visTail, curSpan, tailSpan });
-        if (note.holding) {
+        if (note.holding && note.holdState === 'input') {
           activeHalos.push({
             cx: 50 + ((curSpan.lane + curSpan.w * 0.5) / activeLaneCount - 0.5) * laneGeo.wJudge,
             critical: Boolean(note.critical),
@@ -4244,7 +4474,9 @@
         continue;
       }
 
-      if (note.type === 'trace' && Math.abs(delta) <= timing.normalPerfect && isSpanPressed(note.lane, note.w, JUDGE_LANE_OFFSET_NORMAL)) {
+      // OpenSekai FrictionNote: ±5 frames (±83.3ms) contact window for non-flick Trace notes
+      const traceContactMs = OSE ? OSE.CONTACT_WINDOW_MS : 83.333;
+      if (note.type === 'trace' && !note.flick && Math.abs(delta) <= traceContactMs && isSpanPressed(note.lane, note.w, JUDGE_LANE_OFFSET_NORMAL)) {
         note.resolved = true;
         const pts = nextNotePoints('PERFECT');
         combo += 1;
@@ -4255,19 +4487,19 @@
         rhythmValues(pts, true);
         spawnTapBurst(note.lane, note.critical, false, note.w);
         if (soundEnabled) playSe(note.critical ? 'liveCritical' : 'livePerfect', 0.68);
-        showJudgement('PERFECT', now, delta);
+        showJudgement('PERFECT', now, delta, 'JUST');
         continue;
       }
 
-      const lateMissLimit = note.flick ? timing.flickLateBad : timing.normalBad;
-      if (delta < -lateMissLimit) {
+      const lateMissWin = OSE ? OSE.JudgeWindow.windowForNote(note).badAfter : (note.flick ? timing.flickLateBad : timing.normalBad);
+      if (delta < -lateMissWin) {
         note.resolved = true;
         nextNotePoints('MISS');
         combo = 0;
         judgeCounts.MISS += 1;
         life = Math.max(0, life - getLifePenalty('MISS'));
         rhythmValues();
-        showJudgement('MISS', now, 0);
+        showJudgement('MISS', now, 0, 'NONE');
         if (checkBossLifeFail()) {
           if (ctx) ctx.restore();
           return;
@@ -4297,11 +4529,12 @@
 
           let fill;
           let stroke;
+          const isLitHold = note.holding && note.holdState === 'input';
           if (note.critical) {
-            if (note.holding) { fill = 'rgba(255, 232, 118, 0.88)'; stroke = 'rgba(255, 250, 210, 0.98)'; }
+            if (isLitHold) { fill = 'rgba(255, 232, 118, 0.88)'; stroke = 'rgba(255, 250, 210, 0.98)'; }
             else if (note.headState !== 'pending') { fill = 'rgba(156, 144, 112, 0.36)'; stroke = 'rgba(204, 192, 152, 0.5)'; }
             else { fill = 'rgba(255, 214, 78, 0.74)'; stroke = 'rgba(255, 242, 180, 0.94)'; }
-          } else if (note.holding) {
+          } else if (isLitHold) {
             fill = 'rgba(118, 255, 222, 0.86)'; stroke = 'rgba(220, 255, 246, 0.96)';
           } else if (note.headState !== 'pending') {
             fill = 'rgba(120, 136, 156, 0.36)'; stroke = 'rgba(175, 190, 210, 0.5)';
@@ -4330,7 +4563,9 @@
           if (!hasNegativeSv && visDelta > timing.lead) break;
           if (delta < -timing.normalBad || visDelta > timing.lead) continue;
           if (!bar.notes.some((n) => !n.resolved && n.headState === 'pending')) continue;
-          const { s, yPct, trackW } = projectNote(visDelta);
+          const barProj = projectNote(visDelta);
+          if (!barProj.visible) continue;
+          const { s, yPct, trackW } = barProj;
           const leftPx = ((50 + (bar.minCenter - 0.5) * trackW) / 100) * cw;
           const rightPx = ((50 + (bar.maxCenter - 0.5) * trackW) / 100) * cw;
           const hPx = Math.max(1.5, s * 5.5) * canvasDpr;
@@ -4399,7 +4634,9 @@
       // 2d. Single Notes (Tap / Critical / Flick / Trace)
       for (const item of visibleSingles) {
         const { note, visHeadRaw } = item;
-        const { s, yPct, trackW } = projectNote(visHeadRaw);
+        const proj = projectNote(visHeadRaw);
+        if (!proj.visible) continue;
+        const { s, yPct, trackW } = proj;
         const wPct = ((note.w || 1) / activeLaneCount) * trackW * widthScale;
         const cx = 50 + ((note.lane + (note.w || 1) * 0.5) / activeLaneCount - 0.5) * trackW;
         const hPct = Math.max(1.6, s * (note.type === 'trace' ? 4.0 : 11.8));
@@ -4546,53 +4783,51 @@
     // A boss-fail triggered by an earlier note of the same chord already tore the live down.
     if (!running) return;
     const offset = note.at - elapsed; // positive = early (FAST), negative = late (LATE)
-    const distance = Math.abs(offset);
-    const pWin = note.critical ? timing.critPerfect : timing.normalPerfect;
-    const grWin = note.critical ? timing.critGreat : timing.normalGreat;
-    const gdWin = note.critical ? timing.critGood : timing.normalGood;
-    const badEarly = note.critical ? timing.critBad : timing.normalBad;
-    const badLate = note.flick ? timing.flickLateBad : badEarly;
-
     let label;
+    let desc = null;
+    if (OSE) {
+      const win = OSE.JudgeWindow.windowForNote(note);
+      const res = OSE.JudgeWindow.resultFor(win, offset, !note.flick || swipeDirOk);
+      label = res.label;
+      desc = res.desc;
+    } else {
+      const distance = Math.abs(offset);
+      const pWin = note.critical ? timing.critPerfect : timing.normalPerfect;
+      const grWin = note.critical ? timing.critGreat : timing.normalGreat;
+      const gdWin = note.critical ? timing.critGood : timing.normalGood;
+      const badEarly = note.critical ? timing.critBad : timing.normalBad;
+      const badLate = note.flick ? timing.flickLateBad : badEarly;
+      if (distance <= pWin) label = (note.flick && !swipeDirOk) ? 'GREAT' : 'PERFECT';
+      else if (distance <= grWin) label = 'GREAT';
+      else if (distance <= gdWin) label = 'GOOD';
+      else if ((offset >= 0 && offset <= badEarly) || (offset < 0 && -offset <= badLate)) label = 'BAD';
+      else label = 'MISS';
+    }
+
     let seKey = null;
     let bumped = false;
-    if (distance <= pWin) {
-      if (note.flick && !swipeDirOk) {
-        // PJSK official directional flick penalty: wrong swipe direction on left/right flick downgrades PERFECT -> GREAT
-        label = 'GREAT';
-        seKey = 'liveGreat';
-        combo += 1;
-        hitCount += 1;
-        bumped = true;
-        life = Math.max(0, life - getLifePenalty('GREAT'));
-      } else {
-        label = 'PERFECT';
-        seKey = note.critical ? 'liveCritical' : 'livePerfect';
-        combo += 1;
-        hitCount += 1;
-        bumped = true;
-      }
-    } else if (distance <= grWin) {
-      label = 'GREAT';
+    if (label === 'PERFECT') {
+      seKey = note.critical ? 'liveCritical' : 'livePerfect';
+      combo += 1;
+      hitCount += 1;
+      bumped = true;
+    } else if (label === 'GREAT') {
       seKey = 'liveGreat';
       combo += 1;
       hitCount += 1;
       bumped = true;
       life = Math.max(0, life - getLifePenalty('GREAT'));
-    } else if (distance <= gdWin) {
-      label = 'GOOD';
+    } else if (label === 'GOOD') {
       seKey = 'liveGood';
       combo = 0;
       hitCount += 1;
       life = Math.max(0, life - getLifePenalty('GOOD'));
-    } else if ((offset >= 0 && offset <= badEarly) || (offset < 0 && -offset <= badLate)) {
-      label = 'BAD';
+    } else if (label === 'BAD') {
       seKey = 'liveGood';
       combo = 0;
       hitCount += 1;
       life = Math.max(0, life - getLifePenalty('BAD'));
     } else {
-      label = 'MISS';
       combo = 0;
       life = Math.max(0, life - getLifePenalty('MISS'));
     }
@@ -4601,13 +4836,16 @@
     if (note.isHold) {
       if (label === 'MISS') {
         note.headState = 'missed';
+        note.holdState = 'release';
         note.node?.remove();
         note.node = null;
         judgeCounts.MISS += 1;
       } else {
         note.headState = 'hit';
+        note.holdState = 'input';
+        note.graceStartedAt = 0;
         note.holding = true;
-        note.lastHeldAt = now;
+        note.lastHeldAt = elapsed;
         note.lastSparkAt = now;
         judgeCounts[label] += 1;
       }
@@ -4618,8 +4856,10 @@
     }
 
     if (label !== 'PERFECT' && label !== 'MISS') {
-      if (offset > 0) timingCounts.fast += 1;
-      else timingCounts.late += 1;
+      const isFast = desc ? desc === 'FAST' : offset > 0;
+      const isLate = desc ? desc === 'LATE' : offset < 0;
+      if (isFast) timingCounts.fast += 1;
+      else if (isLate) timingCounts.late += 1;
     }
     bestCombo = Math.max(bestCombo, combo);
     score += points;
@@ -4628,7 +4868,7 @@
       spawnTapBurst(note.lane, note.critical, false, note.w || 1);
       if (soundEnabled && seKey) playSe(seKey, 0.78);
     }
-    showJudgement(label, now, offset);
+    showJudgement(label, now, offset, desc);
     checkBossLifeFail();
   }
 
@@ -4963,7 +5203,17 @@
         event.preventDefault();
         heldKeys.add(col);
         setPadState();
-        strike12k(col * 3 + 1.5, 0, false);
+        const centerLane = col * 3 + 1.0;
+        pendingTouchEvents.push({
+          touchId: 1000 + col,
+          phase: 'began',
+          centerLane,
+          prevCenterLane: centerLane,
+          domDx: 0,
+          domDy: 0,
+          dtMs: 0,
+          timeStamp: event.timeStamp || performance.now(),
+        });
         return;
       }
     }
@@ -4972,21 +5222,53 @@
     event.preventDefault();
     heldKeys12k.add(zone);
     setPadState();
-    strike12k(zone * 2 + 1, 0, false);
+    const zCenter = zone * 2 + 0.5;
+    pendingTouchEvents.push({
+      touchId: 2000 + zone,
+      phase: 'began',
+      centerLane: zCenter,
+      prevCenterLane: zCenter,
+      domDx: 0,
+      domDy: 0,
+      dtMs: 0,
+      timeStamp: event.timeStamp || performance.now(),
+    });
   });
   document.addEventListener('keyup', (event) => {
     const col = keyLanes.indexOf(event.code);
     if (col >= 0 && heldKeys.has(col)) {
       heldKeys.delete(col);
       setPadState();
+      const centerLane = col * 3 + 1.0;
+      pendingTouchEvents.push({
+        touchId: 1000 + col,
+        phase: 'end',
+        centerLane,
+        prevCenterLane: centerLane,
+        domDx: 0,
+        domDy: 0,
+        dtMs: 0,
+        timeStamp: event.timeStamp || performance.now(),
+      });
     }
     const zone = keyLanes12k.indexOf(event.code);
     if (zone >= 0 && heldKeys12k.has(zone)) {
       heldKeys12k.delete(zone);
       setPadState();
+      const zCenter = zone * 2 + 0.5;
+      pendingTouchEvents.push({
+        touchId: 2000 + zone,
+        phase: 'end',
+        centerLane: zCenter,
+        prevCenterLane: zCenter,
+        domDx: 0,
+        domDy: 0,
+        dtMs: 0,
+        timeStamp: event.timeStamp || performance.now(),
+      });
     }
   });
-  // Exact Collinear Perspective Multi-Touch Handler (Unified 12-Lane Highway for ALL Charts!)
+  // Exact Collinear Perspective Multi-Touch Handler (OpenSekai TouchLane + LiveInputRouter!)
   function clientPointToNormX(clientX, clientY) {
     const rect = noteField.getBoundingClientRect();
     const xPct = ((clientX - rect.left) / Math.max(1, rect.width)) * 100;
@@ -5001,47 +5283,79 @@
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       try { touchSurfaceEl.setPointerCapture?.(event.pointerId); } catch {}
       const normX = clientPointToNormX(event.clientX, event.clientY);
-      const lane = Math.max(0, Math.min(12, normX * 12));
+      const edgeLane = Math.max(-1.5, Math.min(13.5, normX * 12));
+      const centerLane = edgeLane - 0.5; // OpenSekai lane-center coordinate (0..11)
+      const ts = event.timeStamp || performance.now();
       activeTouches12k.set(event.pointerId, {
-        lane,
-        startX: event.clientX,
-        startY: event.clientY,
+        lane: Math.max(0, Math.min(12, edgeLane)),
+        centerLane,
         lastX: event.clientX,
         lastY: event.clientY,
-        lastMoveAt: performance.now(),
-        flicked: false,
+        lastTimeStamp: ts,
+        flickAccX: 0,
+        flickAccY: 0,
+        flickWinStartMs: null,
       });
       setPadState();
-      strike12k(lane, 0, false);
+      pendingTouchEvents.push({
+        touchId: event.pointerId,
+        phase: 'began',
+        centerLane,
+        prevCenterLane: centerLane,
+        domDx: 0,
+        domDy: 0,
+        dtMs: 0,
+        timeStamp: ts,
+      });
     });
     touchSurfaceEl.addEventListener('pointermove', (event) => {
       const pt = activeTouches12k.get(event.pointerId);
       if (!pt) return;
-      const normX = clientPointToNormX(event.clientX, event.clientY);
-      pt.lane = Math.max(0, Math.min(12, normX * 12));
+      const samples = typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : null;
+      const list = (samples && samples.length > 0) ? samples : [event];
+      for (let i = 0; i < list.length; i += 1) {
+        const s = list[i];
+        const normX = clientPointToNormX(s.clientX, s.clientY);
+        const edgeLane = Math.max(-1.5, Math.min(13.5, normX * 12));
+        const centerLane = edgeLane - 0.5;
+        const prevCenterLane = pt.centerLane;
+        const domDx = s.clientX - pt.lastX;
+        const domDy = s.clientY - pt.lastY;
+        const ts = s.timeStamp || performance.now();
+        const dtMs = Math.max(0, ts - pt.lastTimeStamp);
+        pt.lane = Math.max(0, Math.min(12, edgeLane));
+        pt.centerLane = centerLane;
+        pt.lastX = s.clientX;
+        pt.lastY = s.clientY;
+        pt.lastTimeStamp = ts;
+        pendingTouchEvents.push({
+          touchId: event.pointerId,
+          phase: 'move',
+          centerLane,
+          prevCenterLane,
+          domDx,
+          domDy,
+          dtMs,
+          timeStamp: ts,
+        });
+      }
       setPadState();
-      // Re-arm the flick once the finger has rested (>=100ms without movement). Previously a touch could
-      // flick only once, so a slide whose finger drifted early could never flick its tail without lifting.
-      // Continuous slide-following motion never re-arms, so it cannot fire early tail flicks.
-      const tNow = performance.now();
-      if (pt.flicked && tNow - pt.lastMoveAt >= 100) {
-        pt.flicked = false;
-        pt.startX = pt.lastX;
-        pt.startY = pt.lastY;
-      }
-      pt.lastMoveAt = tNow;
-      pt.lastX = event.clientX;
-      pt.lastY = event.clientY;
-      const dx = event.clientX - pt.startX;
-      const dy = event.clientY - pt.startY;
-      if (!pt.flicked && Math.hypot(dx, dy) >= 14) {
-        const hitFlick = strike12k(pt.lane, 0, true, dx, dy);
-        pt.startX = event.clientX;
-        pt.startY = event.clientY;
-        if (hitFlick) pt.flicked = true;
-      }
     });
     const releaseTouch = (event) => {
+      const pt = activeTouches12k.get(event.pointerId);
+      if (pt) {
+        const ts = event.timeStamp || performance.now();
+        pendingTouchEvents.push({
+          touchId: event.pointerId,
+          phase: event.type === 'pointercancel' ? 'cancel' : 'end',
+          centerLane: pt.centerLane,
+          prevCenterLane: pt.centerLane,
+          domDx: (event.clientX ?? pt.lastX) - pt.lastX,
+          domDy: (event.clientY ?? pt.lastY) - pt.lastY,
+          dtMs: Math.max(0, ts - pt.lastTimeStamp),
+          timeStamp: ts,
+        });
+      }
       pointerLanes.delete(event.pointerId);
       activeTouches12k.delete(event.pointerId);
       setPadState();
@@ -5212,6 +5526,8 @@
     heldKeys12k.clear();
     pointerLanes.clear();
     activeTouches12k.clear();
+    pendingTouchEvents.length = 0;
+    judgedTouchTimes.clear();
     setPadState();
   });
   document.addEventListener('visibilitychange', () => {
