@@ -1084,8 +1084,6 @@
     unlockState.ep2Unlocked = false;
     autoLiveEnabled = false;
     autoLiveRun = false;
-    anomalyReplayEnabled = false;
-    anomalyReplayRun = false;
     pendingBossUnlock = false;
     abortCutscene();
     selectedDiffBySong.you_and_aizu = 'hard';
@@ -1763,8 +1761,6 @@
   const AUTO_LIVE_RELEASE_MS = Date.parse('2027-01-15T12:00:00+08:00');
   let autoLiveEnabled = false;
   let autoLiveRun = false;
-  let anomalyReplayEnabled = false;
-  let anomalyReplayRun = false;
 
   function isPostRelease(nowMs = Date.now()) {
     return nowMs >= AUTO_LIVE_RELEASE_MS;
@@ -1786,8 +1782,7 @@
     const showAnomaly = Boolean(bossState.younithmUnlocked && songData.id === 'you_and_aizu' && selectedDiff === 'master');
     btn.hidden = !showAnomaly;
     if (!showAnomaly) return;
-    btn.setAttribute('aria-pressed', String(Boolean(anomalyReplayEnabled)));
-    if (lbl) lbl.textContent = anomalyReplayEnabled ? '异象 开' : '异象 关';
+    if (lbl) lbl.textContent = '异象';
   }
 
   function syncAutoLiveUi() {
@@ -2083,11 +2078,16 @@
     syncGlitchTicker();
     cutsceneOverlay.hidden = false;
     try {
+      const bossAudioUrl = kind === 'unlock' ? songCatalog.younithm?.audioUrl : null;
+      const previewBuffer = (kind === 'unlock' && audioState.enabled && bossAudioUrl)
+        ? preloadSongBuffer(bossAudioUrl)
+        : null;
       activeCutscene = player.play(kind, {
         canvas: cutsceneCanvas,
         audioCtx: audioState.enabled ? ensureSeContext() : null,
         playerName: getPlayerName(),
         skippable,
+        previewBuffer,
         onDone: finish,
       });
     } catch {
@@ -2851,18 +2851,12 @@
       && (finishStatus === 'fc' || finishStatus === 'ap')
       && !bossState.younithmUnlocked
     );
-    const earnedAnomalyReplay = Boolean(
-      anomalyReplayRun
-      && songData.id === 'you_and_aizu'
-      && diff.id === 'master'
-      && (finishStatus === 'fc' || finishStatus === 'ap')
-    );
     if (earnedBossUnlock) {
       // Persist the earned unlock immediately; the cutscene itself plays when the player leaves the result.
       bossState.unlockPending = true;
       saveBossState();
     }
-    pendingBossUnlock = Boolean((bossState.unlockPending && !bossState.younithmUnlocked) || earnedAnomalyReplay);
+    pendingBossUnlock = Boolean(bossState.unlockPending && !bossState.younithmUnlocked);
     // Render the unlock soundtrack while the end banner / result are on screen.
     if (pendingBossUnlock && audioState.enabled) void window.FinaleCutscene?.prepare?.('unlock');
     if (!spectatorOnly && songData.id === 'younithm' && finishStatus !== 'finish') {
@@ -3534,7 +3528,6 @@
     lastRenderedRank = '';
     const diff = getActiveDiff();
     autoLiveRun = Boolean(autoLiveEnabled && isAutoAllowedForChart(songData.id, diff.id));
-    anomalyReplayRun = Boolean(bossState.younithmUnlocked && songData.id === 'you_and_aizu' && diff.id === 'master' && anomalyReplayEnabled);
     activeLaneCount = 12;
     is12kMode = true;
     timing.beat = diff.beatMs || 333.333;
@@ -4798,9 +4791,14 @@
     syncAutoLiveUi();
   });
   $('ss-ready-anomaly-btn')?.addEventListener('click', () => {
-    if (!bossState.younithmUnlocked || songData.id !== 'you_and_aizu' || selectedDiff !== 'master') return;
-    anomalyReplayEnabled = !anomalyReplayEnabled;
-    syncAnomalyUi();
+    if (!bossState.younithmUnlocked || songData.id !== 'you_and_aizu' || selectedDiff !== 'master' || cutsceneActive) return;
+    cancelReadyCountdown();
+    playCutscene('unlock', () => {
+      if (screen === 'songselect') {
+        syncBgmForScreen('songselect');
+        if (songData?.audioUrl && audioState.enabled) void preloadSongBuffer(songData.audioUrl);
+      }
+    }, { skippable: true });
   });
   $('ss-ready-settings-btn')?.addEventListener('click', openSettingsModal);
 

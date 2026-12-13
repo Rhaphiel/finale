@@ -11,32 +11,36 @@
   // ====== 可编辑文案与素材（改这里即可，不用动绘制代码） ======
   const CONTENT = {
     days: 500,
-    growthLine: '从十几个人到四百多人',
+    growthLine: '这是，独属于我们的，旅程',
     bossTag: '一切的终章',
     bossTitle: 'YOUNITHM',
     bossArtist: '大国奏音',
     bossDiff: 'AETHEREAL',
     bossLevel: 'X',
     bossCover: 'charts/younithm_cover.png',
+    bossAudio: 'charts/younithm.mp3',
+    bossPreviewSec: 123.5,
+    bossRevealAt: 14.2,
+    bossPreviewFadeOutAt: 19.15,
     // 解禁动画「回忆胶片」里飞过的群友语录（取自 题库.txt，只挑了和打歌/排位有关的句子）
     quotes: [
-      { line: '所有人，开始排位', who: '1221' },
+      { line: '不要玩烤了喵，来玩我喵', who: '橘九' },
       { line: '我一天音游时长不少于14小时', who: '996' },
       { line: 'p一串扣起来很舒服', who: '1221' },
       { line: '进群每天都能看b。', who: 'X1Y4n' },
-      { line: '我建议你最好把方向摆正', who: '水瓶' },
+      { line: '发腿有点不太好，可以先发给我审核一下', who: '水瓶' },
       { line: '把你们全侧了', who: '潦夜' },
       { line: '群主不在我就是皇帝', who: '塩' },
       { line: '这都让我 ap 了', who: '无笙' },
       { line: '怎么你们打 37 跟打小歌似的', who: '七海' },
       { line: '等我下班回来看一下', who: '宁宁可爱捏' },
-      { line: '对不起嘛，没事继续', who: '橘九' },
+      { line: '我要把你们都c了！！！', who: '曲' },
       { line: '锅锅锅锅锅锅锅锅锅锅锅锅', who: 'Lament' },
     ],
     // 失败动画蓝屏里的「内存转储」彩蛋行
     failDump: [
       { line: '我吓得没手感', who: '996' },
-      { line: '对不起嘛，没事继续', who: '橘九' },
+      { line: '我建议你最好把方向摆正', who: '水瓶' },
       { line: '把你们全侧了', who: '潦夜' },
     ],
     // 排位群全体成员（624610786，共 455 位有效成员，去重后 453 个显示名；有群昵称按群昵称，无群昵称按用户名）
@@ -2236,103 +2240,62 @@
 
   function scoreUnlock(ac) {
     const k = makeKit(ac, 1150);
+    // 0 - 14.2s: pure SFX only (heartbeat, cracks, ticks, whooshes, anomaly alarms/countdown) — no melody/music!
     // ---- A: sealed card (0 - 2.6) ----
-    k.pad({ t0: 0, t1: 2.7, freqs: [55, 82.4], gain: 0.07, cutoff: 300, type: 'sine', attack: 0.8, release: 0.5, wet: 0.2 });
-    k.noise({ t: 0, dur: 2.5, type: 'lowpass', f0: 380, gain: 0.03, a: 0.8, wet: 0.2 });
-    k.thump(0.72, 0.55);
-    k.thump(0.94, 0.38);
-    k.thump(1.6, 0.6);
-    k.thump(1.82, 0.42);
+    k.noise({ t: 0, dur: 2.5, type: 'lowpass', f0: 320, gain: 0.02, a: 0.8, wet: 0.15 });
+    k.thump(0.72, 0.58);
+    k.thump(0.94, 0.40);
+    k.thump(1.6, 0.62);
+    k.thump(1.82, 0.44);
     for (const tt of [1.99, 2.07, 2.12, 2.18, 2.21]) {
-      k.noise({ t: tt, dur: 0.015, type: 'highpass', f0: 5000, gain: 0.12, wet: 0.3, pan: (k.R() - 0.5) });
-      k.tone({ t: tt, dur: 0.08, f0: 3200 + k.R() * 2400, gain: 0.03, wet: 0.4 });
+      k.noise({ t: tt, dur: 0.015, type: 'highpass', f0: 5000, gain: 0.13, wet: 0.25, pan: (k.R() - 0.5) });
+      k.tone({ t: tt, dur: 0.06, f0: 3200 + k.R() * 2400, gain: 0.025, wet: 0.35 });
     }
-    k.noise({ t: 2.22, dur: 0.9, type: 'highpass', f0: 5200, gain: 0.08, a: 0.01, wet: 0.6 });
-    [84, 88, 91, 96, 100].forEach((n, i) => k.bell(2.24 + i * 0.05, NOTE(n), 0.05, (i - 2) * 0.3, 1.4));
+    k.noise({ t: 2.22, dur: 0.85, type: 'highpass', f0: 5200, gain: 0.075, a: 0.01, wet: 0.55 });
 
-    // ---- B: 真白なセカイ (2.4 - 6.9) ----
-    k.pad({ t0: 2.4, t1: 7.4, freqs: [NOTE(53), NOTE(57), NOTE(60), NOTE(64), NOTE(67)], gain: 0.022, cutoff: 1500, attack: 1.2, release: 0.9, wet: 0.55 });
-    const melody = [77, 81, 84, 88, 86, 84, 81, 79, 81, 84, 89, 88];
-    melody.forEach((n, i) => k.bell(2.8 + i * 0.24, NOTE(n), 0.045, Math.sin(i) * 0.4, 1.6));
-    // counter ticks speed up with the DAY counter, settle at 500
+    // ---- B: 真白なセカイ (2.4 - 6.9) — counter ticks + air shimmer only ----
     let tt = 2.85;
     while (tt < 5.55) {
       const p = (tt - 2.8) / 2.8;
       const gap = p < 0.75 ? lerp(0.13, 0.03, p / 0.75) : lerp(0.03, 0.16, (p - 0.75) / 0.25);
-      k.noise({ t: tt, dur: 0.01, type: 'bandpass', f0: 3600, q: 3, gain: 0.05, wet: 0.05 });
+      k.noise({ t: tt, dur: 0.01, type: 'bandpass', f0: 3600, q: 3, gain: 0.055, wet: 0.05 });
       tt += gap;
     }
-    k.bell(5.62, NOTE(89), 0.09, -0.2, 2.6);
-    k.bell(5.62, NOTE(93), 0.07, 0.2, 2.6);
-    k.bell(5.62, NOTE(96), 0.05, 0, 2.6);
-    k.noise({ t: 5.6, dur: 1.2, type: 'highpass', f0: 7000, gain: 0.04, a: 0.01, wet: 0.7 });
+    k.noise({ t: 5.6, dur: 1.1, type: 'highpass', f0: 6800, gain: 0.045, a: 0.01, wet: 0.65 });
     k.noise({ t: 5.75, dur: 0.6, type: 'bandpass', f0: 600, f1: 2600, q: 0.8, gain: 0.05, rise: true, wet: 0.3 });
 
-    // ---- C: warp through the memory film (6.9 - 10.6) ----
-    k.noise({ t: 6.9, dur: 3.7, type: 'bandpass', f0: 350, f1: 7000, q: 0.9, gain: 0.2, rise: true, wet: 0.2 });
-    k.tone({ t: 6.9, dur: 3.7, f0: 110, f1: 440, type: 'sawtooth', gain: 0.05, a: 2.5, lp: 1600, wet: 0.2 });
-    let kt = 6.95;
-    while (kt < 10.55) {
-      const p = (kt - 6.9) / 3.7;
-      k.kick(kt, 0.5);
-      kt += lerp(0.5, 0.12, Math.pow(p, 0.8));
-    }
+    // ---- C: warp through the memory film (6.9 - 10.6) — wind & quote whooshes only ----
+    k.noise({ t: 6.9, dur: 3.7, type: 'bandpass', f0: 350, f1: 6800, q: 0.9, gain: 0.17, rise: true, wet: 0.2 });
     CONTENT.quotes.forEach((q, i) => {
       const passT = 6.95 + i * 0.3 + 0.85;
       const pan = [-0.7, 0.7, -0.5, 0.5][i % 4];
-      k.noise({ t: passT, dur: 0.32, type: 'bandpass', f0: 400, f1: 3200, q: 1.2, gain: 0.08, pan, wet: 0.15 });
+      k.noise({ t: passT, dur: 0.32, type: 'bandpass', f0: 400, f1: 3200, q: 1.2, gain: 0.085, pan, wet: 0.15 });
     });
-    for (let i = 0; i < 16; i += 1) k.bell(8.6 + i * 0.12, NOTE([77, 81, 84, 89][i % 4] + (i >= 8 ? 12 : 0)), 0.03, (i % 2 ? 0.4 : -0.4), 0.5);
 
-    // ---- D: anomaly (10.6 - 14.2) ----
+    // ---- D: anomaly (10.6 - 14.2) — glitch, WARNING alarm, 3-2-1 countdown & glass stress ----
     k.glitch(10.6, 0.32, 0.11);
     k.noise({ t: 10.6, dur: 0.25, type: 'highpass', f0: 900, gain: 0.2, wet: 0.1 });
-    k.pad({ t0: 10.62, t1: 14.25, freqs: [36.7, 73.4, 77.8], gain: 0.07, cutoff: 240, type: 'sawtooth', attack: 0.4, release: 0.1, wet: 0.25 });
     for (let at = 11.0; at < 13.4; at += 0.25) {
       const hi = Math.round((at - 11.0) / 0.25) % 2 === 0;
-      k.beep(at, hi ? 880 : 660, 0.2, 0.028, 'square');
+      k.beep(at, hi ? 880 : 660, 0.2, 0.032, 'square');
     }
     for (const gt of [11.3, 11.72, 12.3, 12.88, 13.5, 13.78]) k.glitch(gt, 0.09 + k.R() * 0.08, 0.06);
     for (const [ct, f] of [[12.0, 1180], [12.6, 1180], [13.2, 1580]]) {
-      k.beep(ct, f, 0.14, 0.06, 'square');
-      k.thump(ct, 0.55);
+      k.beep(ct, f, 0.14, 0.065, 'square');
+      k.thump(ct, 0.58);
     }
     for (let i = 0; i < 40; i += 1) {
       const ct = 13.2 + Math.pow(k.R(), 0.6) * 1.0;
-      k.noise({ t: ct, dur: 0.015 + k.R() * 0.03, type: 'highpass', f0: 2000 + k.R() * 4000, gain: 0.07, pan: (k.R() - 0.5) * 1.4, wet: 0.2 });
+      k.noise({ t: ct, dur: 0.015 + k.R() * 0.03, type: 'highpass', f0: 2000 + k.R() * 4000, gain: 0.075, pan: (k.R() - 0.5) * 1.4, wet: 0.2 });
     }
     k.noise({ t: 13.4, dur: 0.8, type: 'highpass', f0: 3000, f1: 9000, gain: 0.22, rise: true, wet: 0.3 });
 
-    // ---- E: shatter + reveal (14.2 - 19.6) ----
-    k.glass(14.2, 1.0, 0.13, 80);
-    k.boom(14.2, 1.0, 2.2);
-    k.clang(14.2, 290, 0.14);
-    k.pad({ t0: 14.3, t1: 20.8, freqs: [NOTE(38), NOTE(45), NOTE(50), NOTE(53), NOTE(64)], gain: 0.03, cutoff: 900, attack: 1.5, release: 1.4, wet: 0.5 });
-    // "choir": vowel-filtered saws
-    for (const [n, pan] of [[62, -0.3], [65, 0.3], [69, 0]]) {
-      k.pad({ t0: 14.6, t1: 20.6, freqs: [NOTE(n)], gain: 0.018, cutoff: 1100, attack: 2.0, release: 1.2, wet: 0.7, pan });
-    }
-    k.thump(15.0, 0.6);
-    k.boom(15.55, 0.75, 1.4);
-    k.noise({ t: 15.55, dur: 1.6, type: 'highpass', f0: 4500, gain: 0.14, a: 0.002, wet: 0.5 });
-    k.clang(15.55, 220, 0.1);
-    k.thump(16.15, 0.4);
-    k.thump(16.4, 0.4);
-    for (let i = 0; i < 30; i += 1) k.beep(16.4 + i * 0.065, 900 + k.R() * 2600, 0.025, 0.012, 'square', (k.R() - 0.5));
-    // charge: riser + snare roll into the white flash
-    k.noise({ t: 17.2, dur: 2.0, type: 'bandpass', f0: 500, f1: 8000, q: 0.8, gain: 0.24, rise: true, wet: 0.3 });
-    k.tone({ t: 17.2, dur: 2.0, f0: 146.8, f1: 587, type: 'sawtooth', gain: 0.06, a: 1.6, lp: 2400, wet: 0.3 });
-    let st = 17.6;
-    while (st < 19.15) {
-      const p = (st - 17.6) / 1.55;
-      k.noise({ t: st, dur: 0.06, type: 'bandpass', f0: 2200, q: 0.8, gain: 0.05 + p * 0.1, wet: 0.2 });
-      st += lerp(0.16, 0.035, p);
-    }
-    // final hit (white flash) — rings on into the YOUNITHM intro
-    k.boom(19.2, 0.8, 1.6);
-    k.noise({ t: 19.2, dur: 1.9, type: 'highpass', f0: 3800, gain: 0.2, a: 0.002, wet: 0.6 });
-    k.bell(19.2, NOTE(74), 0.07, -0.2, 1.9);
-    k.bell(19.2, NOTE(81), 0.06, 0.2, 1.9);
+    // ---- E: shatter + reveal (14.2 - 19.6) — impact SFX underneath the real YOUNITHM climax preview ----
+    k.glass(14.2, 0.95, 0.12, 80);
+    k.boom(14.2, 0.72, 1.35);
+    k.clang(14.2, 290, 0.10);
+    k.thump(15.55, 0.45);
+    k.noise({ t: 19.2, dur: 1.4, type: 'highpass', f0: 4200, gain: 0.14, a: 0.002, wet: 0.5 });
     return k;
   }
 
@@ -2379,10 +2342,26 @@
     return audioCache.get(kind);
   }
 
+  function loadPreviewAudioOnce(url, audioCtx) {
+    if (!url || !audioCtx) return Promise.resolve(null);
+    return fetch(url)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((ab) => (ab ? new Promise((resolve) => {
+        const done = (buf) => resolve(buf || null);
+        try {
+          const ret = audioCtx.decodeAudioData(ab, done, () => done(null));
+          if (ret && typeof ret.then === 'function') ret.then(done, () => done(null));
+        } catch {
+          done(null);
+        }
+      }) : null))
+      .catch(() => null);
+  }
+
   // =====================================================================================
   // PLAYER
   // =====================================================================================
-  function play(kind, { canvas, audioCtx = null, playerName = '', skippable = false, onDone = null } = {}) {
+  function play(kind, { canvas, audioCtx = null, playerName = '', skippable = false, previewBuffer = null, onDone = null } = {}) {
     const factory = FACTORIES[kind];
     const noop = { abort() {} };
     if (!factory || !canvas) {
@@ -2429,9 +2408,83 @@
     let src = null;
     let srcGain = null;
     let audioBuf = null;
+    let previewSrc = null;
+    let previewGain = null;
+    let previewStartAtCtx = 0;
+    let previewBuf = null;
     const now = () => (paused ? acc : acc + (performance.now() - segStart) / 1000);
 
+    const stopPreview = (fade = 0.08) => {
+      if (!previewSrc || !audioCtx) return;
+      const s = previewSrc;
+      const gn = previewGain;
+      const schedStart = previewStartAtCtx;
+      previewSrc = null;
+      previewGain = null;
+      previewStartAtCtx = 0;
+      try {
+        const tt = audioCtx.currentTime;
+        gn.gain.cancelScheduledValues(0);
+        if (tt < schedStart - 0.01) {
+          gn.gain.setValueAtTime(0.0001, tt);
+          try { gn.disconnect(); } catch {}
+          s.stop();
+        } else {
+          gn.gain.setValueAtTime(Math.max(0.0001, gn.gain.value), tt);
+          gn.gain.linearRampToValueAtTime(0.0001, tt + fade);
+          s.stop(tt + fade + 0.03);
+        }
+      } catch {
+        try { gn.disconnect(); } catch {}
+        try { s.stop(); } catch {}
+      }
+    };
+    const startPreview = () => {
+      if (kind !== 'unlock' || !audioCtx || !previewBuf || finished || paused || skipFrom >= 0) return;
+      stopPreview(0.02);
+      const go = () => {
+        if (finished || paused || previewSrc) return;
+        const tCur = now();
+        const revealAt = CONTENT.bossRevealAt ?? 14.2;
+        const fadeOutAt = CONTENT.bossPreviewFadeOutAt ?? 19.15;
+        const endAt = duration;
+        if (tCur >= endAt - 0.06) return;
+        const baseOff = Math.min(CONTENT.bossPreviewSec ?? 123.5, Math.max(0, previewBuf.duration - 6));
+        const delay = Math.max(0, revealAt - tCur);
+        const elapsedInReveal = Math.max(0, tCur - revealAt);
+        const startOff = baseOff + elapsedInReveal;
+        const playDur = Math.max(0.05, endAt - Math.max(tCur, revealAt) + 0.08);
+        if (startOff >= previewBuf.duration - 0.05) return;
+        try {
+          const s = audioCtx.createBufferSource();
+          s.buffer = previewBuf;
+          const gn = audioCtx.createGain();
+          const tStart = audioCtx.currentTime + delay + 0.02;
+          const tFadeOut = audioCtx.currentTime + Math.max(delay + 0.2, fadeOutAt - tCur) + 0.02;
+          const tEnd = audioCtx.currentTime + Math.max(delay + 0.3, endAt - tCur) + 0.05;
+          gn.gain.setValueAtTime(0.0001, tStart);
+          gn.gain.linearRampToValueAtTime(0.88, tStart + 0.18);
+          if (tFadeOut > tStart + 0.22) {
+            gn.gain.setValueAtTime(0.88, tFadeOut);
+            gn.gain.linearRampToValueAtTime(0.0001, tEnd);
+          }
+          s.connect(gn);
+          gn.connect(audioCtx.destination);
+          s.start(tStart, startOff, Math.min(playDur, previewBuf.duration - startOff));
+          previewSrc = s;
+          previewGain = gn;
+          previewStartAtCtx = tStart;
+        } catch {}
+      };
+      if (audioCtx.state !== 'running') {
+        audioCtx.resume().then(go, () => {});
+      } else {
+        go();
+      }
+    };
+
     const stopAudio = (fade = 0.06) => {
+      stopPreview(fade);
       if (!src || !audioCtx) return;
       const s = src;
       const gn = srcGain;
@@ -2448,8 +2501,24 @@
       }
     };
     const startAudio = () => {
-      if (!audioCtx || !audioBuf || finished || paused || skipFrom >= 0) return;
-      stopAudio(0.02);
+      if (!audioCtx || finished || paused || skipFrom >= 0) return;
+      if (previewBuf) startPreview();
+      if (!audioBuf) return;
+      if (src) {
+        const s = src;
+        const gn = srcGain;
+        src = null;
+        srcGain = null;
+        try {
+          const tt = audioCtx.currentTime;
+          gn.gain.cancelScheduledValues(tt);
+          gn.gain.setValueAtTime(gn.gain.value, tt);
+          gn.gain.linearRampToValueAtTime(0.0001, tt + 0.02);
+          s.stop(tt + 0.04);
+        } catch {
+          try { s.stop(); } catch {}
+        }
+      }
       const go = () => {
         if (finished || paused || src) return;
         const offset = now() + 0.03;
@@ -2477,6 +2546,16 @@
         audioBuf = buf;
         startAudio();
       });
+      if (kind === 'unlock') {
+        const resolvedPreview = previewBuffer
+          ? Promise.resolve(previewBuffer)
+          : loadPreviewAudioOnce(CONTENT.bossAudio, audioCtx);
+        resolvedPreview.then((buf) => {
+          if (!buf || finished) return;
+          previewBuf = buf;
+          startPreview();
+        });
+      }
     }
 
     const cleanup = () => {
@@ -2490,7 +2569,8 @@
       if (finished) return;
       finished = true;
       cleanup();
-      // A natural end lets the score's tail ring out; skip/abort cuts it with a short fade.
+      // Natural end lets the final SFX shimmer ring out; preview fades out cleanly in all cases.
+      stopPreview(natural ? 0.12 : 0.18);
       if (!natural) stopAudio(0.18);
       if (natural !== null) onDone?.();
     };

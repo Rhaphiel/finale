@@ -2391,23 +2391,22 @@ p, h1, h2, blockquote, dl, dd { margin: 0; }
   margin-top: calc(10 * var(--s));
   padding: 0 calc(18 * var(--s));
   border-radius: calc(14 * var(--s));
-  border: max(1.5px, calc(2 * var(--s))) solid rgba(255, 255, 255, 0.34);
-  background: rgba(255, 255, 255, 0.12);
-  color: rgba(235, 240, 255, 0.9);
+  border: max(1.5px, calc(2 * var(--s))) solid rgba(255, 130, 186, 0.72);
+  background: linear-gradient(135deg, rgba(188, 28, 86, 0.82), rgba(124, 42, 196, 0.82));
+  color: #ffffff;
   font-size: calc(13 * var(--s));
   font-weight: 900;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.18em;
+  text-indent: 0.18em;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 12px rgba(10, 14, 34, 0.25);
+  box-shadow: 0 4px 14px rgba(204, 34, 108, 0.36);
   white-space: nowrap;
 }
-.ss-anomaly-btn[aria-pressed="true"] {
-  border-color: #ff7ab8;
-  background: linear-gradient(135deg, rgba(204, 28, 86, 0.92), rgba(138, 42, 214, 0.92));
-  color: #ffffff;
-  box-shadow: 0 0 16px rgba(255, 86, 152, 0.56);
+.ss-anomaly-btn:active {
+  transform: scale(0.96);
+  box-shadow: 0 0 18px rgba(255, 86, 152, 0.62);
 }
 .ss-gear-btn {
   width: calc(52 * var(--s));
