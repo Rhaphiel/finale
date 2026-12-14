@@ -1331,7 +1331,10 @@
 
   const noteField = $('rhythm-notes');
   const rhythmCanvas = $('rhythm-canvas');
-  const rhythmCtx = rhythmCanvas?.getContext('2d') || null;
+  const rhythmCtx = rhythmCanvas
+    ? (rhythmCanvas.getContext('2d', { alpha: true, desynchronized: true }) || rhythmCanvas.getContext('2d'))
+    : null;
+  const MMW = window.MMWRenderer || null;
   let canvasW = 1280;
   let canvasH = 720;
   let canvasDpr = 1;
@@ -1340,6 +1343,12 @@
   const fxRings = [];
   const fxSparks = [];
   const fxLaneFlashes = [];
+  // Pre-allocated frame scratch buffers (zero per-frame array allocations in drawRhythm)
+  const _frameVisibleHolds = [];
+  const _frameVisibleSingles = [];
+  const _frameActiveHalos = [];
+  const _projScratch = { s: 0, yPct: 0, trackW: 0, visible: false };
+  const mmwAutoScaler = MMW ? MMW.createAutoScaler(() => { if (screen === 'rhythm') resizeRhythmCanvas(); }) : null;
   const laneSvg = document.querySelector('.pjsk-lane-svg');
   const touchSurfaceEl = $('rhythm-touch-surface');
   const judgeImg = $('rhythm-judge-img');
@@ -2450,11 +2459,15 @@
     critical: 'pjsk/live/note_critical.png',
     flick: 'pjsk/live/note_flick.png',
     hold: 'pjsk/live/note_hold.png',
+    longLine: 'pjsk/live/longnoteline.png',
     sync: 'pjsk/live/simultaneousline.png',
     flare: 'pjsk/live/tap_flare.png',
   };
   for (const [k, src] of Object.entries(spriteSources)) {
     const img = new Image();
+    if (k === 'longLine' && MMW) {
+      img.addEventListener('load', () => MMW.hydrateLongNoteColors(img), { once: true });
+    }
     img.src = src;
     spriteImgs[k] = img;
   }
@@ -2674,6 +2687,7 @@
   let activeAudioLeadInMs = 0;
   let activeNoteCursor = 0;
   let activeBarCursor = 0;
+  let activeGuideCursor = 0;
   let life = 1000;
   let maxLife = 1000;
   let combo = 0;
@@ -3194,6 +3208,7 @@
       pausedAt = performance.now();
       cancelAnimationFrame(frameId);
       frameId = 0;
+      if (mmwAutoScaler) mmwAutoScaler.pause();
       stopSongAudio();
     }
     if (pauseDialog) {
@@ -3243,6 +3258,7 @@
         liveClock.drift.reset();
       }
       pendingTouchEvents.length = 0;
+      if (mmwAutoScaler) mmwAutoScaler.pause();
       paused = false;
       startLiveSongAt(liveClock ? liveClock.musicMs : (nowPerf - startedAt));
       frameId = requestAnimationFrame(drawRhythm);
@@ -3348,6 +3364,7 @@
     pendingTouchEvents.length = 0;
     judgedTouchTimes.clear();
     if (liveClock) liveClock.reset(performance.now());
+    if (mmwAutoScaler) mmwAutoScaler.pause();
     setPadState();
   }
 
@@ -3527,7 +3544,9 @@
     if (!rhythmCanvas || !noteField) return;
     const rect = noteField.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    canvasDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const baseDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const scale = mmwAutoScaler ? mmwAutoScaler.getScale() : 1.0;
+    canvasDpr = Math.max(0.75, baseDpr * scale);
     canvasW = Math.round(rect.width * canvasDpr);
     canvasH = Math.round(rect.height * canvasDpr);
     if (rhythmCanvas.width !== canvasW || rhythmCanvas.height !== canvasH) {
@@ -3616,6 +3635,7 @@
         endPos: isHold ? scrollPosAt(src.endAt) : undefined,
         isHold,
         points: pts,
+        segments: (isHold && MMW) ? MMW.compileRibbonSegments(pts, false) : null,
         critical: Boolean(src.critical),
         flick: flickDir,
         flickArmed: false,
@@ -3668,6 +3688,7 @@
         endPos: scrollPosAt(g.endAt),
         critical: Boolean(g.critical),
         points: pts,
+        segments: MMW ? MMW.compileRibbonSegments(pts, true) : null,
         node: null,
       });
     }
@@ -3681,6 +3702,15 @@
     activeAudioLeadInMs = diff.audioLeadInMs || 0;
     activeNoteCursor = 0;
     activeBarCursor = 0;
+    activeGuideCursor = 0;
+    if (MMW) {
+      MMW.ensureBaked();
+      MMW.hydrateLongNoteColors(spriteImgs.longLine);
+    }
+    if (mmwAutoScaler) {
+      mmwAutoScaler.reset();
+      resizeRhythmCanvas();
+    }
 
     if (liveSettings.syncLine) {
       for (const grp of groups) {
@@ -3767,6 +3797,18 @@
   // Exact OpenSekai / Project SEKAI exponential approach projection (LiveConfig.GetNoteViewProgress):
   // linearProgress = 1 - visDelta / timing.lead (0 at top spawn, 1 at judge line)
   // viewProgress = 1.06^((min(p, 2) - 1) * 45), hidden if <= 0.04
+  // Zero-allocation projection helper for hot loops (MikuMikuWorld / OpenSekai exponential approach)
+  function projectNoteInto(visDelta, out) {
+    const linearProgress = 1 - visDelta / Math.max(1, timing.lead);
+    const vp = OSE ? OSE.getNoteViewProgress(linearProgress) : Math.pow(laneGeo.r, visDelta / Math.max(1, timing.lead));
+    const s = vp <= 0 ? 0 : (vp > 1.12 ? 1.12 : vp);
+    out.s = s;
+    out.yPct = laneGeo.yVanish + s * (laneGeo.yJudge - laneGeo.yVanish);
+    out.trackW = s * laneGeo.wJudge;
+    out.visible = vp > 0;
+    return out;
+  }
+
   function projectNote(visDelta) {
     const linearProgress = 1 - visDelta / Math.max(1, timing.lead);
     const vp = OSE ? OSE.getNoteViewProgress(linearProgress) : Math.pow(laneGeo.r, visDelta / Math.max(1, timing.lead));
@@ -4216,6 +4258,7 @@
     // Process queued pointer & keyboard events through OpenSekai's multi-touch pipeline before rendering!
     processOpenSekaiInputFrame(now, elapsed);
     if (!running) return;
+    if (mmwAutoScaler) mmwAutoScaler.tick(now);
 
     const nowPos = scrollPosAt(elapsed);
     const lastMoment = chartLastMoment;
@@ -4235,7 +4278,7 @@
     if (ctx) {
       ctx.clearRect(0, 0, cw, ch);
 
-      // Draw lane hit flashes along trapezoid highway (zero DOM/SVG mutation!)
+      // Draw lane hit flashes along trapezoid highway (pre-baked texture, zero createLinearGradient per frame!)
       if (fxLaneFlashes.length) {
         const yTopPx = (laneGeo.yTop / 100) * ch;
         const yBotPx = ch;
@@ -4253,24 +4296,32 @@
           const alpha = (1 - p) * 0.44;
           const l0 = fl.lane / activeLaneCount - 0.5;
           const l1 = (fl.lane + (fl.w || 1)) / activeLaneCount - 0.5;
-          const grad = ctx.createLinearGradient(0, yTopPx, 0, yBotPx);
-          if (fl.critical) {
-            grad.addColorStop(0, `rgba(255, 224, 112, 0)`);
-            grad.addColorStop(0.65, `rgba(255, 224, 112, ${(alpha * 0.85).toFixed(3)})`);
-            grad.addColorStop(1, `rgba(255, 240, 176, ${alpha.toFixed(3)})`);
+          const xTL = halfW + l0 * wTopPx;
+          const xTR = halfW + l1 * wTopPx;
+          const xBR = halfW + l1 * wBotPx;
+          const xBL = halfW + l0 * wBotPx;
+          if (MMW) {
+            MMW.drawLaneFlash(ctx, fl.critical, alpha, xTL, xTR, xBR, xBL, yTopPx, yBotPx);
           } else {
-            grad.addColorStop(0, `rgba(116, 248, 232, 0)`);
-            grad.addColorStop(0.65, `rgba(116, 248, 232, ${(alpha * 0.85).toFixed(3)})`);
-            grad.addColorStop(1, `rgba(190, 255, 248, ${alpha.toFixed(3)})`);
+            const grad = ctx.createLinearGradient(0, yTopPx, 0, yBotPx);
+            if (fl.critical) {
+              grad.addColorStop(0, `rgba(255, 224, 112, 0)`);
+              grad.addColorStop(0.65, `rgba(255, 224, 112, ${(alpha * 0.85).toFixed(3)})`);
+              grad.addColorStop(1, `rgba(255, 240, 176, ${alpha.toFixed(3)})`);
+            } else {
+              grad.addColorStop(0, `rgba(116, 248, 232, 0)`);
+              grad.addColorStop(0.65, `rgba(116, 248, 232, ${(alpha * 0.85).toFixed(3)})`);
+              grad.addColorStop(1, `rgba(190, 255, 248, ${alpha.toFixed(3)})`);
+            }
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.moveTo(xTL, yTopPx);
+            ctx.lineTo(xTR, yTopPx);
+            ctx.lineTo(xBR, yBotPx);
+            ctx.lineTo(xBL, yBotPx);
+            ctx.closePath();
+            ctx.fill();
           }
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.moveTo(halfW + l0 * wTopPx, yTopPx);
-          ctx.lineTo(halfW + l1 * wTopPx, yTopPx);
-          ctx.lineTo(halfW + l1 * wBotPx, yBotPx);
-          ctx.lineTo(halfW + l0 * wBotPx, yBotPx);
-          ctx.closePath();
-          ctx.fill();
         }
       }
 
@@ -4281,23 +4332,41 @@
       ctx.rect(0, clipY, cw, ch - clipY);
       ctx.clip();
 
-      // 0. Render purely visual PJSK Guide Ribbons (ch9 in 12K SUS charts)
+      // 0. Render purely visual PJSK Guide Ribbons (cursor-culled, pre-compiled adaptive segments, FadeType::Out!)
       if (guides.length) {
+        if (!hasNegativeSv) {
+          while (activeGuideCursor < guides.length && guides[activeGuideCursor].endAt < elapsed - 120) {
+            activeGuideCursor += 1;
+          }
+        }
         ctx.save();
-        ctx.globalAlpha = 0.48;
-        for (const g of guides) {
+        ctx.globalAlpha = 0.50;
+        const gStart = hasNegativeSv ? 0 : activeGuideCursor;
+        for (let gi = gStart; gi < guides.length; gi += 1) {
+          const g = guides[gi];
           const visStart = g.pos - nowPos;
           const visEnd = g.endPos - nowPos;
+          if (!hasNegativeSv && visStart > timing.lead && g.at > elapsed) break;
           if (visStart <= timing.lead && visEnd >= -60) {
-            const tH = Math.max(g.at, elapsed);
-            const tT = Math.min(g.endAt, elapsed + timing.lead);
-            if (tT > tH) {
-              drawCanvasCurvedRibbon(
-                ctx, g.points, nowPos, tH, tT, 8, 0.01, cw, ch,
+            if (MMW && g.segments) {
+              MMW.drawCompiledRibbon(
+                ctx, g.segments, nowPos, elapsed, timing.lead, timing.normalBad, activeLaneCount,
+                0.01, cw, ch,
                 g.critical ? 'rgba(255, 226, 118, 0.42)' : 'rgba(116, 248, 224, 0.36)',
                 g.critical ? 'rgba(255, 240, 175, 0.65)' : 'rgba(180, 255, 242, 0.55)',
-                1.2,
+                1.2, canvasDpr, scrollPosAt, projectNoteInto, true, true,
               );
+            } else {
+              const tH = Math.max(g.at, elapsed);
+              const tT = Math.min(g.endAt, elapsed + timing.lead);
+              if (tT > tH) {
+                drawCanvasCurvedRibbon(
+                  ctx, g.points, nowPos, tH, tT, 8, 0.01, cw, ch,
+                  g.critical ? 'rgba(255, 226, 118, 0.42)' : 'rgba(116, 248, 224, 0.36)',
+                  g.critical ? 'rgba(255, 240, 175, 0.65)' : 'rgba(180, 255, 242, 0.55)',
+                  1.2,
+                );
+              }
             }
           }
         }
@@ -4305,10 +4374,13 @@
       }
     }
 
-    // 1. Update game logic & collect visible holds + single notes for layered drawing
-    const visibleHolds = [];
-    const visibleSingles = [];
-    const activeHalos = [];
+    // 1. Update game logic & collect visible holds + single notes (reusing frame buffers — zero GC churn!)
+    const visibleHolds = _frameVisibleHolds;
+    const visibleSingles = _frameVisibleSingles;
+    const activeHalos = _frameActiveHalos;
+    visibleHolds.length = 0;
+    visibleSingles.length = 0;
+    activeHalos.length = 0;
 
     while (activeNoteCursor < notes.length && notes[activeNoteCursor].resolved) {
       activeNoteCursor += 1;
@@ -4509,13 +4581,14 @@
       }
     }
 
-    // 2. Render all visible ribbons, sync bars, hold caps/ticks, and single notes cleanly on Canvas!
+    // 2. Render all visible ribbons, sync bars, hold caps/ticks, and single notes cleanly on Canvas (MikuMikuWorld layered painter's order!)
     if (ctx) {
-      // 2a. Hold / Slide ribbons
+      // 2a. Hold / Slide ribbons (far-to-near, pre-compiled adaptive log-step segments + active breathing pulse!)
       if (visibleHolds.length) {
         ctx.save();
         ctx.globalAlpha = liveSettings.holdAlpha / 100;
-        for (const item of visibleHolds) {
+        for (let hi = visibleHolds.length - 1; hi >= 0; hi -= 1) {
+          const item = visibleHolds[hi];
           const { note, visHeadRaw, visTail } = item;
           const clampedHeadVis = note.headState !== 'pending' ? 0 : visHeadRaw;
           const headProj = note.headState !== 'pending'
@@ -4527,30 +4600,38 @@
           item.headProj = headProj;
           item.tailProj = tailProj;
 
-          let fill;
-          let stroke;
           const isLitHold = note.holding && note.holdState === 'input';
-          if (note.critical) {
-            if (isLitHold) { fill = 'rgba(255, 232, 118, 0.88)'; stroke = 'rgba(255, 250, 210, 0.98)'; }
-            else if (note.headState !== 'pending') { fill = 'rgba(156, 144, 112, 0.36)'; stroke = 'rgba(204, 192, 152, 0.5)'; }
-            else { fill = 'rgba(255, 214, 78, 0.74)'; stroke = 'rgba(255, 242, 180, 0.94)'; }
-          } else if (isLitHold) {
-            fill = 'rgba(118, 255, 222, 0.86)'; stroke = 'rgba(220, 255, 246, 0.96)';
-          } else if (note.headState !== 'pending') {
-            fill = 'rgba(120, 136, 156, 0.36)'; stroke = 'rgba(175, 190, 210, 0.5)';
+          if (MMW && note.segments) {
+            const style = MMW.getHoldStyle(note.critical, note.headState, isLitHold, elapsed - note.at);
+            MMW.drawCompiledRibbon(
+              ctx, note.segments, nowPos, elapsed, timing.lead, timing.normalBad, activeLaneCount,
+              0.04, cw, ch, style.fill, style.edge, 1.8, canvasDpr, scrollPosAt, projectNoteInto,
+              note.headState !== 'pending', false,
+            );
           } else {
-            fill = 'rgba(84, 245, 198, 0.72)'; stroke = 'rgba(186, 255, 236, 0.94)';
+            let fill;
+            let stroke;
+            if (note.critical) {
+              if (isLitHold) { fill = 'rgba(255, 232, 118, 0.88)'; stroke = 'rgba(255, 250, 210, 0.98)'; }
+              else if (note.headState !== 'pending') { fill = 'rgba(156, 144, 112, 0.36)'; stroke = 'rgba(204, 192, 152, 0.5)'; }
+              else { fill = 'rgba(255, 214, 78, 0.74)'; stroke = 'rgba(255, 242, 180, 0.94)'; }
+            } else if (isLitHold) {
+              fill = 'rgba(118, 255, 222, 0.86)'; stroke = 'rgba(220, 255, 246, 0.96)';
+            } else if (note.headState !== 'pending') {
+              fill = 'rgba(120, 136, 156, 0.36)'; stroke = 'rgba(175, 190, 210, 0.5)';
+            } else {
+              fill = 'rgba(84, 245, 198, 0.72)'; stroke = 'rgba(186, 255, 236, 0.94)';
+            }
+            const tH = note.headState !== 'pending' ? Math.max(note.at, elapsed) : note.at;
+            const tT = Math.min(note.endAt, elapsed + timing.lead);
+            const steps = (note.points && note.points.length <= 2) ? 1 : 8;
+            drawCanvasCurvedRibbon(ctx, note.points, nowPos, tH, Math.max(tH + 1, tT), steps, 0.04, cw, ch, fill, stroke, 1.8);
           }
-
-          const tH = note.headState !== 'pending' ? Math.max(note.at, elapsed) : note.at;
-          const tT = Math.min(note.endAt, elapsed + timing.lead);
-          const steps = (note.points && note.points.length <= 2) ? 1 : 8;
-          drawCanvasCurvedRibbon(ctx, note.points, nowPos, tH, Math.max(tH + 1, tT), steps, 0.04, cw, ch, fill, stroke, 1.8);
         }
         ctx.restore();
       }
 
-      // 2b. Simultaneous Lines
+      // 2b. Simultaneous Lines (Layer: UNDER_NOTE_EFFECT)
       while (activeBarCursor < syncBars.length && syncBars[activeBarCursor].at - elapsed < -timing.normalBad) {
         activeBarCursor += 1;
       }
@@ -4563,7 +4644,7 @@
           if (!hasNegativeSv && visDelta > timing.lead) break;
           if (delta < -timing.normalBad || visDelta > timing.lead) continue;
           if (!bar.notes.some((n) => !n.resolved && n.headState === 'pending')) continue;
-          const barProj = projectNote(visDelta);
+          const barProj = projectNoteInto(visDelta, _projScratch);
           if (!barProj.visible) continue;
           const { s, yPct, trackW } = barProj;
           const leftPx = ((50 + (bar.minCenter - 0.5) * trackW) / 100) * cw;
@@ -4573,47 +4654,55 @@
         }
       }
 
-      // 2c. Hold Ticks, Head Caps & Tail Caps
+      // 2c. Hold Ticks, Head Caps & Tail Caps (far-to-near, 3-slice sprites + animated flick arrows)
       const widthScale = 1.06;
-      for (const item of visibleHolds) {
-        const { note, visTail, curSpan, tailSpan, headProj, tailProj } = item;
+      for (let hi = visibleHolds.length - 1; hi >= 0; hi -= 1) {
+        const { note, visTail, curSpan, tailSpan, headProj, tailProj } = visibleHolds[hi];
 
-        // Intermediate tick diamonds
-        for (const tk of note.ticks) {
+        // Intermediate tick diamonds (pre-baked sprite, zero save/rotate per tick!)
+        for (let ti = note.ticks.length - 1; ti >= 0; ti -= 1) {
+          const tk = note.ticks[ti];
           if (tk.resolved) continue;
           const visTk = tk.pos - nowPos;
           if (visTk <= timing.lead && visTk >= -40) {
-            const { s, yPct, trackW } = projectNote(Math.max(0, visTk));
-            const cx = ((50 + ((tk.lane + tk.w * 0.5) / activeLaneCount - 0.5) * trackW) / 100) * cw;
-            const cy = (yPct / 100) * ch;
-            const sz = (Math.max(0.45, s * 1.25) / 100) * cw;
-            ctx.save();
-            ctx.translate(cx, cy);
-            ctx.rotate(Math.PI * 0.25);
-            ctx.fillStyle = '#9cfce8';
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = Math.max(1.2, canvasDpr * 1.2);
-            ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
-            ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
-            ctx.restore();
+            const tp = projectNoteInto(Math.max(0, visTk), _projScratch);
+            const cx = ((50 + ((tk.lane + tk.w * 0.5) / activeLaneCount - 0.5) * tp.trackW) / 100) * cw;
+            const cy = (tp.yPct / 100) * ch;
+            const sz = (Math.max(0.45, tp.s * 1.25) / 100) * cw;
+            if (MMW) {
+              MMW.drawHoldTick(ctx, note.critical, cx, cy, sz);
+            } else {
+              ctx.save();
+              ctx.translate(cx, cy);
+              ctx.rotate(Math.PI * 0.25);
+              ctx.fillStyle = '#9cfce8';
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = Math.max(1.2, canvasDpr * 1.2);
+              ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
+              ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
+              ctx.restore();
+            }
           }
         }
 
-        // Tail cap once visible
+        // Tail cap once visible (drawn before head cap: far-to-near)
         if (visTail <= timing.lead) {
           const wPct = (tailSpan.w / activeLaneCount) * tailProj.trackW * widthScale;
           const cx = 50 + ((tailSpan.lane + tailSpan.w * 0.5) / activeLaneCount - 0.5) * tailProj.trackW;
           const hPct = Math.max(1.6, tailProj.s * (note.tailTrace ? 4.0 : 11.8));
           if (note.tailTrace) {
-            drawCanvasTraceBar(ctx, note.tailCritical, cx, tailProj.yPct, wPct, hPct, cw, ch);
+            if (MMW) MMW.drawTraceBar(ctx, note.tailCritical, cx, tailProj.yPct, wPct, hPct, cw, ch, canvasDpr);
+            else drawCanvasTraceBar(ctx, note.tailCritical, cx, tailProj.yPct, wPct, hPct, cw, ch);
           } else {
             const img = note.tailFlick
               ? (note.tailCritical ? spriteImgs.critical : spriteImgs.flick)
               : (note.tailCritical ? spriteImgs.critical : spriteImgs.hold);
-            drawCanvasNoteSprite(ctx, img, cx, tailProj.yPct, wPct, hPct, cw, ch);
+            if (MMW) MMW.drawNote3Slice(ctx, img, cx, tailProj.yPct, wPct, hPct, cw, ch);
+            else drawCanvasNoteSprite(ctx, img, cx, tailProj.yPct, wPct, hPct, cw, ch);
           }
           if (note.tailFlick) {
-            drawCanvasFlickArrow(ctx, note.tailFlick, note.tailCritical, cx, tailProj.yPct, tailProj.s, cw, ch);
+            if (MMW) MMW.drawFlickArrow(ctx, note.tailFlick, note.tailCritical, tailSpan.w || 1, cx, tailProj.yPct, tailProj.s, cw, ch, elapsed);
+            else drawCanvasFlickArrow(ctx, note.tailFlick, note.tailCritical, cx, tailProj.yPct, tailProj.s, cw, ch);
           }
         }
 
@@ -4624,37 +4713,43 @@
           const cx = 50 + ((sp.lane + sp.w * 0.5) / activeLaneCount - 0.5) * headProj.trackW;
           const hPct = Math.max(1.6, headProj.s * (note.headTrace ? 4.0 : 11.8));
           if (note.headTrace) {
-            drawCanvasTraceBar(ctx, note.critical, cx, headProj.yPct, wPct, hPct, cw, ch);
+            if (MMW) MMW.drawTraceBar(ctx, note.critical, cx, headProj.yPct, wPct, hPct, cw, ch, canvasDpr);
+            else drawCanvasTraceBar(ctx, note.critical, cx, headProj.yPct, wPct, hPct, cw, ch);
           } else {
-            drawCanvasNoteSprite(ctx, note.critical ? spriteImgs.critical : spriteImgs.hold, cx, headProj.yPct, wPct, hPct, cw, ch);
+            const hImg = note.critical ? spriteImgs.critical : spriteImgs.hold;
+            if (MMW) MMW.drawNote3Slice(ctx, hImg, cx, headProj.yPct, wPct, hPct, cw, ch);
+            else drawCanvasNoteSprite(ctx, hImg, cx, headProj.yPct, wPct, hPct, cw, ch);
           }
         }
       }
 
-      // 2d. Single Notes (Tap / Critical / Flick / Trace)
-      for (const item of visibleSingles) {
-        const { note, visHeadRaw } = item;
-        const proj = projectNote(visHeadRaw);
+      // 2d. Single Notes (Tap / Critical / Flick / Trace) — Strict MikuMikuWorld Far-to-Near Painter's Order + 3-Slice + Animated Flick!
+      for (let si = visibleSingles.length - 1; si >= 0; si -= 1) {
+        const { note, visHeadRaw } = visibleSingles[si];
+        const proj = projectNoteInto(visHeadRaw, _projScratch);
         if (!proj.visible) continue;
         const { s, yPct, trackW } = proj;
         const wPct = ((note.w || 1) / activeLaneCount) * trackW * widthScale;
         const cx = 50 + ((note.lane + (note.w || 1) * 0.5) / activeLaneCount - 0.5) * trackW;
         const hPct = Math.max(1.6, s * (note.type === 'trace' ? 4.0 : 11.8));
         if (note.type === 'trace') {
-          drawCanvasTraceBar(ctx, note.critical, cx, yPct, wPct, hPct, cw, ch);
+          if (MMW) MMW.drawTraceBar(ctx, note.critical, cx, yPct, wPct, hPct, cw, ch, canvasDpr);
+          else drawCanvasTraceBar(ctx, note.critical, cx, yPct, wPct, hPct, cw, ch);
         } else {
           const img = note.critical ? spriteImgs.critical : (note.flick ? spriteImgs.flick : spriteImgs.tap);
-          drawCanvasNoteSprite(ctx, img, cx, yPct, wPct, hPct, cw, ch);
+          if (MMW) MMW.drawNote3Slice(ctx, img, cx, yPct, wPct, hPct, cw, ch);
+          else drawCanvasNoteSprite(ctx, img, cx, yPct, wPct, hPct, cw, ch);
         }
         if (note.flick) {
-          drawCanvasFlickArrow(ctx, note.flick, note.critical, cx, yPct, s, cw, ch);
+          if (MMW) MMW.drawFlickArrow(ctx, note.flick, note.critical, note.w || 1, cx, yPct, s, cw, ch, elapsed);
+          else drawCanvasFlickArrow(ctx, note.flick, note.critical, cx, yPct, s, cw, ch);
         }
       }
 
       // End Upper Hidden clip before drawing Judge-Line FX!
       ctx.restore();
 
-      // 3. Unclipped Judge-Line Hit Effects (Hold Halos, Tap Bursts, Diamond Rings, Sparks)
+      // 3. Unclipped Judge-Line Hit Effects (Pre-baked Hold Halos, Tap Bursts, Pre-baked Diamond Rings, Sparks)
       if (activeHalos.length) {
         const pulse = 0.92 + 0.12 * Math.sin(now * 0.025);
         const cy = (laneGeo.yJudge / 100) * ch;
@@ -4662,26 +4757,31 @@
         const ry = rx * 0.62;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        for (const h of activeHalos) {
+        for (let hi = 0; hi < activeHalos.length; hi += 1) {
+          const h = activeHalos[hi];
           const cx = (h.cx / 100) * cw;
-          ctx.save();
-          ctx.translate(cx, cy);
-          ctx.scale(1, ry / rx);
-          const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-          if (h.critical) {
-            g.addColorStop(0, 'rgba(255, 240, 152, 0.85)');
-            g.addColorStop(0.5, 'rgba(255, 206, 72, 0.35)');
-            g.addColorStop(1, 'rgba(255, 206, 72, 0)');
+          if (MMW) {
+            MMW.drawHoldHalo(ctx, h.critical, cx, cy, rx, ry);
           } else {
-            g.addColorStop(0, 'rgba(164, 255, 232, 0.85)');
-            g.addColorStop(0.5, 'rgba(103, 240, 214, 0.35)');
-            g.addColorStop(1, 'rgba(103, 240, 214, 0)');
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.scale(1, ry / rx);
+            const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+            if (h.critical) {
+              g.addColorStop(0, 'rgba(255, 240, 152, 0.85)');
+              g.addColorStop(0.5, 'rgba(255, 206, 72, 0.35)');
+              g.addColorStop(1, 'rgba(255, 206, 72, 0)');
+            } else {
+              g.addColorStop(0, 'rgba(164, 255, 232, 0.85)');
+              g.addColorStop(0.5, 'rgba(103, 240, 214, 0.35)');
+              g.addColorStop(1, 'rgba(103, 240, 214, 0)');
+            }
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(0, 0, rx, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
           }
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.arc(0, 0, rx, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
         }
         ctx.restore();
       }
@@ -4709,14 +4809,19 @@
           const p = (now - ring.start) / ring.dur;
           if (p >= 1) { fxRings.splice(r, 1); continue; }
           const sz = (18 + p * 68) * canvasDpr;
-          ctx.save();
-          ctx.globalAlpha = (1 - p) * 0.92;
-          ctx.translate((ring.cx / 100) * cw, (ring.cy / 100) * ch);
-          ctx.rotate(Math.PI * 0.25);
-          ctx.strokeStyle = ring.critical ? '#ffe072' : '#8cfcf5';
-          ctx.lineWidth = 2.2 * canvasDpr;
-          ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
-          ctx.restore();
+          const alpha = (1 - p) * 0.92;
+          if (MMW) {
+            MMW.drawHitRing(ctx, ring.critical, (ring.cx / 100) * cw, (ring.cy / 100) * ch, sz, alpha);
+          } else {
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.translate((ring.cx / 100) * cw, (ring.cy / 100) * ch);
+            ctx.rotate(Math.PI * 0.25);
+            ctx.strokeStyle = ring.critical ? '#ffe072' : '#8cfcf5';
+            ctx.lineWidth = 2.2 * canvasDpr;
+            ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
+            ctx.restore();
+          }
         }
         ctx.restore();
       }
