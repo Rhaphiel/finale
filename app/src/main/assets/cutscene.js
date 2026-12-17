@@ -3,6 +3,7 @@
  * - 纯 Canvas 2D 实时绘制 + Web Audio 合成配乐（OfflineAudioContext 预渲染成一条 AudioBuffer），
  *   不解码任何视频，iPad/Android 上不存在 hev1 / moov / MediaCodec 兼容问题。
  * - 每一帧都只由时间 t 决定（固定种子随机数），所以游戏内播放与导出的 MP4 逐帧一致。
+ * - credits（制作组名单）的文字、分组与图片在 credits_config.js；配乐在播放时即时合成（不预渲染）。
  * - 对外接口：window.FinaleCutscene = { play, prepare, renderFrame, renderAudio, loadAssets, durations }
  */
 (() => {
@@ -105,7 +106,7 @@
     ],
   };
 
-  const DUR = { failed: 8.6, unlock: 19.6 };
+  const DUR = { failed: 8.6, unlock: 19.6, credits: creditsConfig().duration };
   // Audio tails ring past the last frame (the unlock crash decays into the YOUNITHM intro).
   const AUDIO_DUR = { failed: 8.8, unlock: 21.2 };
 
@@ -799,6 +800,28 @@
   // =====================================================================================
   // UNLOCK（约 19.6s）：封印的谱面卡 → 真白なセカイ · DAY 1→500 · 群友星河 → 回忆胶片穿梭
   //                    → 信号撕裂 · 红黑乱码侵蚀 · 倒数 → 白色世界碎裂 → 一切的终章 YOUNITHM → 白闪
+  // Heartbeat of the unlock cutscene, shared by the picture and the score so every pulse lands on a beat.
+  // It never stops and keeps tightening toward the reveal: 0.9 s apart in the sealed card, 0.36 s at the end.
+  const UNLOCK_SILENCE = [13.92, 14.18]; // hold-your-breath gap right before the shatter
+  function unlockHeartbeats() {
+    const out = [];
+    const spans = [
+      [0.72, 2.3, 0.88, 0.88, 0.6],
+      [2.6, 6.8, 1.0, 0.82, 0.3],
+      [6.9, 10.5, 0.78, 0.55, 0.48],
+      [10.7, 13.9, 0.52, 0.34, 0.75],
+    ];
+    for (const [a, b, p0, p1, gain] of spans) {
+      let t = a;
+      while (t < b) {
+        out.push({ t, g: gain, main: true });
+        out.push({ t: t + 0.19, g: gain * 0.62, main: false });
+        t += lerp(p0, p1, (t - a) / (b - a));
+      }
+    }
+    return out.sort((x, y) => x.t - y.t);
+  }
+
   // =====================================================================================
   function createUnlockScene(W, H, opts) {
     const u = Math.min(W / 1920, H / 1080);
@@ -1898,12 +1921,794 @@
       } else {
         drawReveal(g, t);
       }
+      if (t < 14.2) drawPressure(g, t);
+    }
+
+    // ---- pressure: heartbeat vignette, red-black erosion, countdown impacts, blackout before the reveal ----
+    const HEART = unlockHeartbeats();
+    const erosionSeeds = Array.from({ length: 22 }, (_, i) => ({ a: (i / 22) * TAU + R() * 0.2, r: 0.5 + R() * 0.5, s: 0.6 + R() * 0.8 }));
+    function heartPulse(t) {
+      let p = 0;
+      for (const b of HEART) {
+        const dt = t - b.t;
+        if (dt < 0) break;
+        if (dt < 0.5) p = Math.max(p, b.g * Math.exp(-dt * 8));
+      }
+      return p;
+    }
+    function impactAt(t) {
+      let k = 0;
+      for (const t0 of [10.6, 12.0, 12.6, 13.2]) {
+        const dt = t - t0;
+        if (dt >= 0 && dt < 0.5) k = Math.max(k, Math.exp(-dt * 9));
+      }
+      return k;
+    }
+    function drawPressure(g, t) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'source-over';
+      const pulse = heartPulse(t);
+      const stage = t < 2.45 ? 0 : t < 6.9 ? 1 : t < 10.6 ? 2 : 3;
+      const build = stage === 3 ? seg(t, 10.6, 13.9) : stage === 2 ? seg(t, 6.9, 10.6) * 0.5 : 0;
+      // heartbeat vignette: black at first, bleeding into dark red as the anomaly takes over
+      const base = [0.32, 0.12, 0.3, 0.42][stage];
+      const va = Math.min(0.92, base + pulse * (stage === 1 ? 0.22 : 0.55) + build * 0.35);
+      const red = stage >= 2 ? Math.round(40 + 60 * Math.max(build, pulse * 0.6)) : 0;
+      const vg = g.createRadialGradient(cx, cy, Math.min(W, H) * (0.36 - pulse * 0.08 - build * 0.12), cx, cy, Math.hypot(W, H) * 0.6);
+      vg.addColorStop(0, `rgba(${red}, 0, ${Math.round(red * 0.25)}, 0)`);
+      vg.addColorStop(0.65, `rgba(${red}, 0, ${Math.round(red * 0.25)}, ${va * 0.55})`);
+      vg.addColorStop(1, `rgba(${Math.round(red * 0.5)}, 0, 4, ${va})`);
+      g.fillStyle = vg;
+      g.fillRect(0, 0, W, H);
+      // red-black erosion creeping in from the edges during the anomaly
+      if (stage >= 2) {
+        const reach = stage === 3 ? 0.18 + 0.34 * E.inQuad(build) : 0.1 * build;
+        for (let i = 0; i < erosionSeeds.length; i += 1) {
+          const e = erosionSeeds[i];
+          const wob = 0.5 + 0.5 * Math.sin(t * (1.3 + e.s) + i);
+          const rr = Math.hypot(W, H) * (0.62 - reach * e.r * (0.7 + 0.3 * wob) - pulse * 0.03);
+          const x = cx + Math.cos(e.a) * rr;
+          const y = cy + Math.sin(e.a) * rr * 0.8;
+          const rad = Math.min(W, H) * (0.2 + 0.18 * e.s * (reach + pulse * 0.4));
+          const sp = glowSprite(hash2(i, Math.floor(t / 0.11)) > 0.9 ? '120, 0, 24' : '18, 0, 6', 64);
+          g.globalAlpha = Math.min(0.95, 0.35 + reach * 1.2);
+          g.drawImage(sp, x - rad, y - rad, rad * 2, rad * 2);
+        }
+        g.globalAlpha = 1;
+      }
+      // scanlines that thicken with the pressure
+      if (stage >= 2) {
+        g.fillStyle = `rgba(0, 0, 0, ${0.06 + 0.1 * build})`;
+        const step = Math.max(3, Math.round(4 * u * 2));
+        for (let y = (Math.floor(t * 60) % step); y < H; y += step) g.fillRect(0, y, W, Math.max(1, step * 0.35));
+      }
+      // countdown impacts: red flash + shake
+      const hit = impactAt(t);
+      if (hit > 0.01) {
+        g.fillStyle = `rgba(200, 0, 40, ${0.32 * hit})`;
+        g.fillRect(0, 0, W, H);
+      }
+      const shake = (stage >= 2 ? pulse * 6 : pulse * 2.5) + hit * 26 + (stage === 3 ? build * 3 : 0);
+      if (shake > 0.6) {
+        const sx = (hash2(7, Math.floor(t / 0.033)) - 0.5) * 2 * shake * u * 2;
+        const sy = (hash2(9, Math.floor(t / 0.033)) - 0.5) * 2 * shake * u * 2;
+        const sc = scratch.getContext('2d');
+        sc.globalCompositeOperation = 'copy';
+        sc.drawImage(g.canvas, 0, 0);
+        sc.globalCompositeOperation = 'source-over';
+        g.fillStyle = '#050006';
+        g.fillRect(0, 0, W, H);
+        g.drawImage(scratch, sx, sy);
+      }
+      // the breath before the shatter: everything goes black and silent
+      if (t >= UNLOCK_SILENCE[0]) {
+        const k = seg(t, UNLOCK_SILENCE[0], UNLOCK_SILENCE[0] + 0.05);
+        g.fillStyle = `rgba(0, 0, 0, ${k})`;
+        g.fillRect(0, 0, W, H);
+        const glow = seg(t, UNLOCK_SILENCE[0] + 0.08, UNLOCK_SILENCE[1]);
+        if (glow > 0) {
+          g.globalAlpha = glow * 0.5;
+          const sp = glowSprite('255, 30, 70', 64);
+          const rad = Math.min(W, H) * 0.06 * (1 + glow);
+          g.drawImage(sp, cx - rad, cy - rad, rad * 2, rad * 2);
+          g.globalAlpha = 1;
+        }
+      }
     }
 
     return { duration: DUR.unlock, draw };
   }
 
-  const FACTORIES = { failed: createFailedScene, unlock: createUnlockScene };
+  // =====================================================================================
+  // CREDITS（约 128s）：黑屏 → 纯白几何底 → 左侧双列名单滚动 + 右侧插画/纪念卡片轮播 → 寄语 → 标题 → 黑
+  // 文字、分组与图片全部来自 credits_config.js（window.FINALE_CREDITS）。
+  // =====================================================================================
+  function creditsConfig() {
+    const C = window.FINALE_CREDITS || {};
+    return {
+      duration: Math.max(60, Number(C.duration) || 128),
+      title: C.title || '排位群终章',
+      subtitle: C.subtitle || '',
+      sections: Array.isArray(C.sections) ? C.sections : [],
+      thanks: C.thanks || null,
+      closing: Array.isArray(C.closing) ? C.closing : [],
+      images: Array.isArray(C.images) ? C.images : [],
+      music: C.music || {},
+    };
+  }
+
+  function buildHexTile(u) {
+    // Isometric hexagon / cube line lattice, as faint as Arcaea's white credits backdrop.
+    const r = Math.round(34 * u);
+    const w = Math.round(r * Math.sqrt(3));
+    const h = r * 3;
+    const c = makeCanvas(w, h);
+    const g = c.getContext('2d');
+    g.strokeStyle = 'rgba(150, 156, 180, 0.16)';
+    g.lineWidth = Math.max(1, u * 0.9);
+    const hex = (cx, cy) => {
+      g.beginPath();
+      for (let i = 0; i < 6; i += 1) {
+        const a = Math.PI / 6 + i * Math.PI / 3;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      }
+      g.closePath();
+      g.stroke();
+      // inner cube edges
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(cx, cy - r);
+      g.moveTo(cx, cy);
+      g.lineTo(cx + Math.cos(Math.PI / 6) * r, cy + Math.sin(Math.PI / 6) * r);
+      g.moveTo(cx, cy);
+      g.lineTo(cx - Math.cos(Math.PI / 6) * r, cy + Math.sin(Math.PI / 6) * r);
+      g.stroke();
+    };
+    hex(w / 2, r);
+    hex(0, r * 2.5);
+    hex(w, r * 2.5);
+    hex(0, -r * 0.5);
+    hex(w, -r * 0.5);
+    hex(w / 2, r * 4);
+    return c;
+  }
+
+  const PINYIN_BOUNDS = [
+    ['A', '阿'], ['B', '芭'], ['C', '擦'], ['D', '搭'], ['E', '蛾'], ['F', '发'], ['G', '噶'],
+    ['H', '哈'], ['J', '击'], ['K', '喀'], ['L', '垃'], ['M', '妈'], ['N', '拿'], ['O', '哦'],
+    ['P', '啪'], ['Q', '期'], ['R', '然'], ['S', '撒'], ['T', '塌'], ['W', '挖'], ['X', '昔'],
+    ['Y', '压'], ['Z', '匝'],
+  ];
+
+  function sortMembersByInitial(list) {
+    let coll;
+    try {
+      coll = new Intl.Collator('zh-Hans-CN-u-co-pinyin', { sensitivity: 'base', numeric: true });
+    } catch {
+      coll = { compare: (a, b) => String(a).localeCompare(String(b)) };
+    }
+    const keyOf = (raw) => {
+      const str = String(raw || '');
+      const nfkd = str.normalize ? str.normalize('NFKD') : str;
+      const clean = nfkd.replace(/^[^\p{L}\p{N}]+/u, '') || str;
+      const ch = clean.charAt(0);
+      if (/^[A-Za-z]$/.test(ch)) return { g: 0, init: ch.toUpperCase(), clean };
+      if (/^[\u4E00-\u9FFF]$/.test(ch)) {
+        let init = 'A';
+        for (let i = PINYIN_BOUNDS.length - 1; i >= 0; i -= 1) {
+          if (coll.compare(ch, PINYIN_BOUNDS[i][1]) >= 0) {
+            init = PINYIN_BOUNDS[i][0];
+            break;
+          }
+        }
+        return { g: 0, init, clean };
+      }
+      if (/^[0-9]$/.test(ch)) return { g: 1, init: ch, clean };
+      if (/^\p{L}$/u.test(ch)) return { g: 2, init: ch.toUpperCase(), clean };
+      return { g: 3, init: ch, clean };
+    };
+    return list.slice().sort((a, b) => {
+      const ka = keyOf(a);
+      const kb = keyOf(b);
+      if (ka.g !== kb.g) return ka.g - kb.g;
+      if (ka.init !== kb.init) return ka.init < kb.init ? -1 : 1;
+      return coll.compare(ka.clean, kb.clean) || coll.compare(a, b);
+    });
+  }
+
+  function fitTextFont(g, text, weight, basePx, minPx, maxW) {
+    const t = String(text || '');
+    const safeMax = Math.max(24, maxW);
+    let px = Math.round(basePx * 2) / 2;
+    g.font = `${weight} ${px}px ${SANS}`;
+    const w = g.measureText(t).width;
+    if (w <= safeMax || w <= 0) return { text: t, font: g.font, maxW: safeMax };
+    px = Math.max(minPx, basePx * (safeMax / w) * 0.96);
+    px = Math.round(px * 2) / 2;
+    g.font = `${weight} ${px}px ${SANS}`;
+    while (px > minPx && g.measureText(t).width > safeMax) {
+      px = Math.max(minPx, px - 0.5);
+      g.font = `${weight} ${px}px ${SANS}`;
+    }
+    return { text: t, font: g.font, maxW: safeMax };
+  }
+
+  function createCreditsScene(W, H, opts = {}) {
+    const C = creditsConfig();
+    const duration = C.duration;
+    // Text is laid out for a 720 px tall screen; on a phone (about 400 CSS px tall in landscape) it is
+    // enlarged so names stay readable, up to +40%.
+    const cssH = H / Math.max(1, Number(opts.dpr) || 1);
+    const u = (H / 720) * clamp(560 / Math.max(1, cssH), 1, 1.4);
+    const uImg = H / 720;
+    const R = rng(20270115);
+    const INK = '#474b5c';
+    const SOFT = '#9ba1b3';
+    const T_BG0 = 1.2;
+    const T_BG1 = 3.4;
+    const T_SCROLL0 = 3.6;
+    const T_CLOSING = duration - 22;
+    const T_LOGO = duration - 11;
+    const T_END0 = duration - 2.2;
+    const cx = W * 0.275;
+    const gap = 14 * u;
+    const roleBasePx = 12 * u;
+    const nameBasePx = 14.5 * u;
+    const headFont = `800 ${Math.round(11 * u)}px ${SANS}`;
+    const leadFont = `800 ${Math.round(14.5 * u)}px ${SANS}`;
+    const gridBasePx = 12 * u;
+    const roleMaxW = Math.max(48, cx - gap - W * 0.025);
+    const nameMaxW = Math.max(96, W * 0.62 - (cx + gap));
+
+    // ---- layout, measured once (auto-shrink font per entry so ZERO names are truncated with '…') ----
+    const m = makeCanvas(8, 8).getContext('2d');
+    const items = [];
+    let y = 0;
+    items.push({ type: 'title', y });
+    y += 96 * u;
+    for (const sec of C.sections) {
+      items.push({ type: 'head', y, text: String(sec.heading || '') });
+      y += 34 * u;
+      for (const row of (sec.rows || [])) {
+        const names = (row.names || []).map(String);
+        const lines = names.map((nm) => fitTextFont(m, nm, 800, nameBasePx, 7.5 * u, nameMaxW));
+        const roleFitted = fitTextFont(m, String(row.role || ''), 700, roleBasePx, 7 * u, roleMaxW);
+        items.push({ type: 'row', y, role: roleFitted, names: lines });
+        y += Math.max(1, lines.length) * 23 * u + 9 * u;
+      }
+      y += 26 * u;
+    }
+    if (C.thanks) {
+      const th = C.thanks;
+      items.push({ type: 'head', y, text: String(th.heading || 'Special Thanks') });
+      y += 34 * u;
+      if (th.lead) {
+        items.push({ type: 'lead', y, text: String(th.lead) });
+        y += 34 * u;
+      }
+      const rawMembers = (th.extraNames || []).map(String).concat(th.useGroupMembers ? CONTENT.nicknames.map(String) : []);
+      const all = sortMembersByInitial(rawMembers);
+      const cols = Math.max(1, Math.min(4, Number(th.columns) || 3));
+      const gridSpanW = W * 0.56;
+      const gridCx = W * 0.305;
+      const colW = gridSpanW / cols;
+      const cellMaxW = Math.max(36, colW - 10 * u);
+      const fitted = all.map((nm) => fitTextFont(m, nm, 700, gridBasePx, 6.5 * u, cellMaxW));
+      for (let i = 0; i < fitted.length; i += cols) {
+        items.push({ type: 'grid', y, names: fitted.slice(i, i + cols), cols, colW, gridCx });
+        y += 22 * u;
+      }
+      y += 30 * u;
+    }
+    const contentH = y;
+    const travel = contentH + H * 0.9;
+    const speed = travel / Math.max(10, T_CLOSING - 1.5 - T_SCROLL0);
+
+    // ---- backdrop ----
+    const tile = buildHexTile(uImg);
+    let pattern = null;
+
+    // ---- right panel images (pre-composed once each, when loaded) ----
+    const PW = Math.round(W * 0.52);
+    const panels = C.images.map((im, i) => ({ src: im.src, mode: im.mode === 'card' ? 'card' : 'art', caption: im.caption || '', canvas: null, i }));
+    const composeArt = (img) => {
+      const c = makeCanvas(PW, H);
+      const g = c.getContext('2d');
+      const s = Math.max(PW / img.naturalWidth, H / img.naturalHeight);
+      const dw = img.naturalWidth * s;
+      const dh = img.naturalHeight * s;
+      g.drawImage(img, (PW - dw) / 2, (H - dh) / 2, dw, dh);
+      g.globalCompositeOperation = 'destination-in';
+      const gx = g.createLinearGradient(0, 0, PW, 0);
+      gx.addColorStop(0, 'rgba(0,0,0,0)');
+      gx.addColorStop(0.38, 'rgba(0,0,0,0.9)');
+      gx.addColorStop(0.55, 'rgba(0,0,0,1)');
+      gx.addColorStop(1, 'rgba(0,0,0,1)');
+      g.fillStyle = gx;
+      g.fillRect(0, 0, PW, H);
+      const gy = g.createLinearGradient(0, 0, 0, H);
+      gy.addColorStop(0, 'rgba(0,0,0,0.2)');
+      gy.addColorStop(0.1, 'rgba(0,0,0,1)');
+      gy.addColorStop(0.9, 'rgba(0,0,0,1)');
+      gy.addColorStop(1, 'rgba(0,0,0,0.2)');
+      g.fillStyle = gy;
+      g.fillRect(0, 0, PW, H);
+      g.globalCompositeOperation = 'source-over';
+      return c;
+    };
+    const composeCard = (img, caption, i) => {
+      const c = makeCanvas(PW, H);
+      const g = c.getContext('2d');
+      const maxW = PW * 0.64;
+      const maxH = H * 0.62;
+      const s = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight, 2.2);
+      const dw = img.naturalWidth * s;
+      const dh = img.naturalHeight * s;
+      const pad = 10 * uImg;
+      g.save();
+      g.translate(PW * 0.58, H * 0.47);
+      g.rotate((i % 2 ? 1 : -1) * 0.04);
+      g.shadowColor = 'rgba(70, 74, 110, 0.22)';
+      g.shadowBlur = 28 * u;
+      g.shadowOffsetY = 10 * u;
+      g.fillStyle = '#ffffff';
+      rrect(g, -dw / 2 - pad, -dh / 2 - pad, dw + pad * 2, dh + pad * 2 + (caption ? 30 * u : 0), 10 * u);
+      g.fill();
+      g.shadowColor = 'transparent';
+      g.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+      if (caption) {
+        g.fillStyle = SOFT;
+        g.font = `700 ${Math.round(13 * u)}px ${SANS}`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(caption, 0, dh / 2 + pad + 14 * u);
+      }
+      g.restore();
+      return c;
+    };
+    for (const p of panels) {
+      loadImage(p.src).then((img) => {
+        if (!img || !img.naturalWidth) return;
+        try {
+          p.canvas = p.mode === 'card' ? composeCard(img, p.caption, p.i) : composeArt(img);
+        } catch {}
+      });
+    }
+    const slot = panels.length ? (T_CLOSING - T_SCROLL0) / panels.length : 1;
+    const XF = 1.8; // cross-fade
+
+    // ---- petals & stardust ----
+    const petals = Array.from({ length: 34 }, () => ({
+      x: R() * W,
+      y: R() * H,
+      vx: (8 + R() * 16) * u,
+      vy: (10 + R() * 18) * u,
+      s: (3 + R() * 5) * u,
+      rot: R() * TAU,
+      vr: (R() - 0.5) * 1.6,
+      pink: R() > 0.4,
+      a: 0.25 + R() * 0.35,
+    }));
+    const stars = Array.from({ length: 26 }, () => ({ x: R() * W, y: R() * H, s: (1.2 + R() * 2.2) * u, ph: R() * TAU, f: 0.6 + R() * 1.4 }));
+
+    function drawBackdrop(g, t) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = '#f6f6f9';
+      g.fillRect(0, 0, W, H);
+      if (!pattern) pattern = g.createPattern(tile, 'repeat');
+      if (pattern) {
+        g.save();
+        g.translate(-(t * 3 * u) % tile.width, -(t * 7 * u) % tile.height);
+        g.fillStyle = pattern;
+        g.fillRect(0, 0, W + tile.width, H + tile.height);
+        g.restore();
+      }
+      const vg = g.createRadialGradient(W * 0.32, H * 0.5, H * 0.2, W * 0.4, H * 0.5, W * 0.75);
+      vg.addColorStop(0, 'rgba(255,255,255,0.55)');
+      vg.addColorStop(1, 'rgba(226,228,240,0.35)');
+      g.fillStyle = vg;
+      g.fillRect(0, 0, W, H);
+    }
+
+    function drawPanels(g, t) {
+      const endFade = 1 - seg(t, T_CLOSING - 1.5, T_CLOSING + 1.0);
+      if (endFade <= 0) return;
+      for (let i = 0; i < panels.length; i += 1) {
+        const p = panels[i];
+        const t0 = T_SCROLL0 + i * slot;
+        const t1 = t0 + slot;
+        if (t < t0 - 0.1 || t > t1 + XF) continue;
+        let a = seg(t, t0, t0 + XF);
+        if (i < panels.length - 1) a *= 1 - seg(t, t1, t1 + XF);
+        a *= endFade;
+        if (a <= 0.003) continue;
+        const k = seg(t, t0, t1 + XF);
+        const scale = p.mode === 'art' ? 1.08 - 0.06 * k : 1.0 + 0.02 * k;
+        const drift = (p.mode === 'art' ? -18 : -8) * u * k;
+        g.save();
+        g.globalAlpha = a;
+        const x = W - PW;
+        if (p.canvas) {
+          const dw = PW * scale;
+          const dh = H * scale;
+          g.drawImage(p.canvas, x + (PW - dw) / 2 + drift, (H - dh) / 2, dw, dh);
+        } else {
+          // still loading: a soft pastel wash so the layout never jumps
+          const gr = g.createLinearGradient(x, 0, W, 0);
+          gr.addColorStop(0, 'rgba(230,226,245,0)');
+          gr.addColorStop(1, 'rgba(214,220,244,0.7)');
+          g.fillStyle = gr;
+          g.fillRect(x, 0, PW, H);
+        }
+        g.restore();
+      }
+    }
+
+    function edgeAlpha(yy) {
+      const top = seg(yy, H * 0.02, H * 0.14);
+      const bot = 1 - seg(yy, H * 0.86, H * 0.98);
+      return Math.min(top, bot);
+    }
+
+    function drawHead(g, text, yy, a) {
+      g.globalAlpha = a;
+      g.font = headFont;
+      g.fillStyle = SOFT;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      const w = g.measureText(text).width;
+      g.fillText(text, cx, yy);
+      g.strokeStyle = 'rgba(155, 161, 179, 0.7)';
+      g.lineWidth = Math.max(1, u);
+      g.beginPath();
+      g.moveTo(cx - w / 2 - 12 * u, yy);
+      g.lineTo(cx - w / 2 - 40 * u, yy);
+      g.moveTo(cx + w / 2 + 12 * u, yy);
+      g.lineTo(cx + w / 2 + 40 * u, yy);
+      g.stroke();
+    }
+
+    function drawScroll(g, t) {
+      if (t < T_SCROLL0) return;
+      const off = (t - T_SCROLL0) * speed;
+      const base = H * 0.96 - off;
+      g.textBaseline = 'middle';
+      for (const it of items) {
+        const yy = base + it.y;
+        if (yy < -60 * u) continue;
+        if (yy > H + 60 * u) break;
+        const a = edgeAlpha(yy);
+        if (a <= 0.01) continue;
+        if (it.type === 'title') {
+          g.globalAlpha = a;
+          g.fillStyle = INK;
+          g.textAlign = 'center';
+          g.font = `900 ${Math.round(30 * u)}px ${SANS}`;
+          spacedText(g, C.title, cx, yy, 8 * u);
+          if (C.subtitle) {
+            g.font = `700 ${Math.round(12 * u)}px ${SANS}`;
+            g.fillStyle = SOFT;
+            g.fillText(C.subtitle, cx, yy + 34 * u);
+          }
+        } else if (it.type === 'head') {
+          drawHead(g, it.text, yy, a);
+        } else if (it.type === 'lead') {
+          g.globalAlpha = a;
+          g.font = leadFont;
+          g.fillStyle = INK;
+          g.textAlign = 'center';
+          g.fillText(it.text, W * 0.305, yy, W * 0.56);
+        } else if (it.type === 'row') {
+          g.globalAlpha = a;
+          g.font = it.role.font;
+          g.fillStyle = SOFT;
+          g.textAlign = 'right';
+          g.fillText(it.role.text, cx - gap, yy, it.role.maxW);
+          g.fillStyle = INK;
+          g.textAlign = 'left';
+          it.names.forEach((nm, k) => {
+            const ny = yy + k * 23 * u;
+            g.globalAlpha = edgeAlpha(ny);
+            g.font = nm.font;
+            g.fillText(nm.text, cx + gap, ny, nm.maxW);
+          });
+        } else if (it.type === 'grid') {
+          g.globalAlpha = a;
+          g.fillStyle = INK;
+          g.textAlign = 'center';
+          const x0 = it.gridCx - (it.cols - 1) * it.colW / 2;
+          it.names.forEach((nm, k) => {
+            g.font = nm.font;
+            g.fillText(nm.text, x0 + k * it.colW, yy, nm.maxW);
+          });
+        }
+      }
+      g.globalAlpha = 1;
+    }
+
+    function drawParticles(g, t, a) {
+      if (a <= 0) return;
+      for (const p of petals) {
+        const x = ((p.x + p.vx * t) % (W + 40 * u)) - 20 * u;
+        const yy = ((p.y + p.vy * t) % (H + 40 * u)) - 20 * u;
+        g.save();
+        g.translate(x, yy);
+        g.rotate(p.rot + p.vr * t);
+        g.globalAlpha = p.a * a;
+        g.fillStyle = p.pink ? '#ffc4d6' : '#c8d8ff';
+        g.beginPath();
+        g.ellipse(0, 0, p.s, p.s * 0.55, 0, 0, TAU);
+        g.fill();
+        g.restore();
+      }
+      for (const s of stars) {
+        const tw = 0.5 + 0.5 * Math.sin(s.ph + t * s.f * TAU * 0.5);
+        g.globalAlpha = a * tw * 0.8;
+        g.fillStyle = '#ffffff';
+        const r = s.s * (0.6 + tw * 0.6);
+        g.beginPath();
+        g.moveTo(s.x, s.y - r * 2);
+        g.lineTo(s.x + r * 0.5, s.y);
+        g.lineTo(s.x, s.y + r * 2);
+        g.lineTo(s.x - r * 0.5, s.y);
+        g.closePath();
+        g.fill();
+        g.beginPath();
+        g.moveTo(s.x - r * 2, s.y);
+        g.lineTo(s.x, s.y + r * 0.5);
+        g.lineTo(s.x + r * 2, s.y);
+        g.lineTo(s.x, s.y - r * 0.5);
+        g.closePath();
+        g.fill();
+      }
+      g.globalAlpha = 1;
+    }
+
+    function drawClosing(g, t) {
+      const aIn = seg(t, T_CLOSING + 0.4, T_CLOSING + 2.6);
+      const aOut = 1 - seg(t, T_LOGO - 1.6, T_LOGO);
+      const a = Math.min(aIn, aOut);
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      if (a > 0.005) {
+        const lines = C.closing;
+        const lh = 44 * u;
+        const y0 = H * 0.5 - (lines.length - 1) * lh / 2;
+        lines.forEach((ln, i) => {
+          const la = Math.min(a, seg(t, T_CLOSING + 0.4 + i * 1.1, T_CLOSING + 2.6 + i * 1.1));
+          g.globalAlpha = la;
+          g.fillStyle = INK;
+          g.font = `800 ${Math.round(22 * u)}px ${SANS}`;
+          g.fillText(String(ln), W / 2, y0 + i * lh + (1 - la) * 8 * u);
+        });
+      }
+      const la = Math.min(seg(t, T_LOGO, T_LOGO + 2.2), 1 - seg(t, T_END0 - 0.6, T_END0 + 0.4));
+      if (la > 0.005) {
+        g.globalAlpha = la;
+        g.fillStyle = INK;
+        g.font = `900 ${Math.round(40 * u)}px ${SANS}`;
+        spacedText(g, C.title, W / 2, H * 0.47, 14 * u);
+        if (C.subtitle) {
+          g.globalAlpha = la * 0.9;
+          g.fillStyle = SOFT;
+          g.font = `700 ${Math.round(13 * u)}px ${SANS}`;
+          g.fillText(C.subtitle, W / 2, H * 0.47 + 44 * u);
+        }
+        g.strokeStyle = 'rgba(155, 161, 179, 0.6)';
+        g.lineWidth = Math.max(1, u);
+        const lw = 120 * u * E.outCubic(seg(t, T_LOGO + 0.6, T_LOGO + 3.2));
+        g.globalAlpha = la;
+        g.beginPath();
+        g.moveTo(W / 2 - lw, H * 0.47 + 26 * u);
+        g.lineTo(W / 2 + lw, H * 0.47 + 26 * u);
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+    }
+
+    return {
+      duration,
+      draw(g, t) {
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalAlpha = 1;
+        if (t < T_BG0) {
+          g.fillStyle = '#000';
+          g.fillRect(0, 0, W, H);
+          return;
+        }
+        drawBackdrop(g, t);
+        drawPanels(g, t);
+        drawScroll(g, t);
+        drawParticles(g, t, seg(t, T_BG1, T_BG1 + 4) * (1 - seg(t, T_END0 - 1, T_END0)));
+        drawClosing(g, t);
+        const black = Math.max(1 - seg(t, T_BG0, T_BG1), seg(t, T_END0, duration - 0.15));
+        if (black > 0.002) {
+          g.globalAlpha = E.inOutSine(black);
+          g.fillStyle = '#000';
+          g.fillRect(0, 0, W, H);
+          g.globalAlpha = 1;
+        }
+      },
+    };
+  }
+
+  // ---- credits music: a tender 72 BPM piece (piano, music box, slow strings), synthesized on the live
+  // AudioContext just ahead of time instead of being pre-rendered: 2 minutes of offline stereo audio
+  // would hold ~40 MB in memory on a phone.
+  const CREDITS_BPM = 72;
+  const CREDITS_START = 2.0;
+  function composeCredits(k) {
+    const beat = 60 / CREDITS_BPM;
+    const bar = beat * 4;
+    const CH = {
+      G: { tones: [55, 59, 62], bass: 43 },
+      A: { tones: [57, 61, 64], bass: 45 },
+      Fm: { tones: [57, 61, 66], bass: 42 },
+      Bm: { tones: [59, 62, 66], bass: 47 },
+      D: { tones: [57, 62, 66], bass: 38 },
+      Em: { tones: [55, 59, 64], bass: 40 },
+    };
+    const P1 = ['G', 'A', 'Fm', 'Bm'];
+    const P2 = ['G', 'A', 'D', 'D'];
+    const P3 = ['Em', 'Fm', 'G', 'A'];
+    const P4 = ['G', 'A', 'Bm', 'D'];
+    const M1 = [[71, 2], [69, 1], [71, 1], [73, 3], [76, 1], [78, 2], [76, 1], [73, 1], [74, 3], [73, 0.5], [71, 0.5]];
+    const M2 = [[71, 1], [74, 1], [79, 1.5], [78, 0.5], [76, 2], [69, 1], [73, 1], [74, 3], [69, 1], [66, 2], [69, 2]];
+    const M3 = [[67, 1], [71, 1], [76, 2], [69, 1], [73, 1], [78, 2], [79, 1.5], [78, 0.5], [76, 1], [74, 1], [76, 3], [73, 1]];
+    const M4 = [[74, 2], [76, 1], [78, 1], [79, 2], [78, 1], [76, 1], [74, 2], [73, 1], [71, 1], [74, 4]];
+    // section: [progression, melody, flags]
+    const plan = [
+      [P1, null, { box: true }],
+      [P1, M1, { piano: true }],
+      [P2, M2, { piano: true }],
+      [P3, M3, { piano: true, strings: true, low: true }],
+      [P4, M4, { piano: true, strings: true, low: true }],
+      [P1, M1, { piano: true, strings: true, high: true, bass: true }],
+      [P2, M2, { piano: true, strings: true, high: true, bass: true }],
+      [P1, M4, { piano: true, soft: true }],
+      [P2, null, { box: true, end: true }],
+    ];
+    const piano = (t, n, gain = 0.06, dur = 2.4, pan = 0) => {
+      const f = NOTE(n);
+      k.tone({ t, dur, f0: f, type: 'triangle', gain, a: 0.004, pan, wet: 0.42, lp: 2600 });
+      k.tone({ t, dur: dur * 0.55, f0: f * 2, type: 'sine', gain: gain * 0.32, a: 0.003, pan, wet: 0.42 });
+      k.tone({ t, dur: dur * 0.25, f0: f * 3, type: 'sine', gain: gain * 0.1, a: 0.002, pan, wet: 0.42 });
+    };
+    let t = CREDITS_START;
+    plan.forEach(([prog, mel, fl], si) => {
+      const s0 = t;
+      prog.forEach((name, bi) => {
+        const c = CH[name];
+        const b0 = s0 + bi * bar;
+        const lastBar = fl.end && bi === prog.length - 1;
+        if (fl.strings) {
+          const tones = c.tones.map((n) => n + (fl.high ? 12 : 0));
+          k.pad({ t0: b0 - 0.05, t1: b0 + bar + 0.6, freqs: tones.map(NOTE), gain: fl.high ? 0.022 : 0.018, cutoff: fl.high ? 1500 : 1100, type: 'sawtooth', attack: 1.2, release: 1.0, wet: 0.6 });
+        } else if (!fl.end || bi < 2) {
+          k.pad({ t0: b0 - 0.05, t1: b0 + bar + 0.5, freqs: c.tones.map(NOTE), gain: 0.01, cutoff: 800, type: 'triangle', attack: 1.4, release: 1.2, wet: 0.7 });
+        }
+        if (fl.piano) {
+          const vel = fl.soft ? 0.032 : 0.042;
+          piano(b0, c.bass + (fl.bass ? 0 : 12), vel * 1.25, bar * 0.95, -0.15);
+          if (fl.bass) piano(b0, c.bass, vel * 0.9, bar * 0.95, -0.2);
+          const arp = [c.tones[0], c.tones[1], c.tones[2], c.tones[1] + 12, c.tones[0] + 12, c.tones[2], c.tones[1], c.tones[2]];
+          arp.forEach((n, i) => piano(b0 + i * beat / 2, n, vel * (i % 2 ? 0.6 : 0.8), 1.6, 0.12));
+        }
+        if (fl.box) {
+          const arp = [c.tones[0] + 24, c.tones[1] + 24, c.tones[2] + 24, c.tones[1] + 24];
+          arp.forEach((n, i) => {
+            if (lastBar && i > 0) return;
+            k.bell(b0 + i * beat, NOTE(n - 12), lastBar ? 0.05 : 0.03, i % 2 ? 0.3 : -0.3, lastBar ? 4.5 : 1.8);
+          });
+          if (lastBar) piano(b0, c.bass + 12, 0.05, 5.5, 0);
+        }
+      });
+      if (mel) {
+        let mt = s0;
+        mel.forEach(([n, beats]) => {
+          const shift = fl.high ? 12 : 0;
+          if (fl.low) piano(mt, n, 0.055, beats * beat + 0.8, 0.05);
+          else k.bell(mt, NOTE(n + shift), fl.high ? 0.05 : 0.045, 0.05, beats * beat + 1.0);
+          if (fl.high) piano(mt, n, 0.035, beats * beat + 0.6, -0.05);
+          mt += beats * beat;
+        });
+      }
+      if (si === 5) k.noise({ t: s0 - 1.2, dur: 1.3, type: 'highpass', f0: 5000, gain: 0.02, rise: true, wet: 0.7 });
+      t = s0 + prog.length * bar;
+    });
+    return t + 4;
+  }
+
+  /** Starts the credits music at offsetSec into the piece; returns { stop(fade) }. */
+  function startCreditsMusic(audioCtx, offsetSec, fileBuffer = null, volume = 0.9) {
+    if (!audioCtx) return { stop() {} };
+    if (fileBuffer) {
+      try {
+        const s = audioCtx.createBufferSource();
+        s.buffer = fileBuffer;
+        const gn = audioCtx.createGain();
+        gn.gain.value = volume;
+        s.connect(gn);
+        gn.connect(audioCtx.destination);
+        if (offsetSec < fileBuffer.duration - 0.05) s.start(audioCtx.currentTime + 0.03, offsetSec);
+        return {
+          stop(fade = 0.3) {
+            try {
+              const tt = audioCtx.currentTime;
+              gn.gain.setValueAtTime(gn.gain.value, tt);
+              gn.gain.linearRampToValueAtTime(0.0001, tt + fade);
+              s.stop(tt + fade + 0.05);
+            } catch {}
+          },
+        };
+      } catch {
+        return { stop() {} };
+      }
+    }
+    const kit = makeKit(audioCtx, 7202);
+    kit.master.gain.value = 0.74 * volume;
+    const base = audioCtx.currentTime + 0.08 - offsetSec;
+    // The kit records absolute times: shift every sound by base, and drop what has already ended.
+    const shifted = Object.create(kit);
+    for (const fn of ['tone', 'noise', 'bell', 'pad']) {
+      shifted[fn] = (arg, ...rest) => {
+        if (fn === 'bell') return kit.bell(arg + base, ...rest);
+        if (fn === 'pad') return kit.pad({ ...arg, t0: arg.t0 + base, t1: arg.t1 + base });
+        return kit[fn]({ ...arg, t: arg.t + base });
+      };
+    }
+    composeCredits(shifted);
+    const queue = kit.queue.filter((ev) => ev.end > audioCtx.currentTime + 0.02).sort((a, b) => a.t - b.t);
+    let qi = 0;
+    const live = [];
+    let stopped = false;
+    const pump = () => {
+      if (stopped) return;
+      const now = audioCtx.currentTime;
+      while (qi < queue.length && queue[qi].t < now + 1.2) {
+        const ev = queue[qi];
+        qi += 1;
+        try {
+          live.push({ end: ev.end, nodes: ev.build() || [] });
+        } catch {}
+      }
+      for (let i = live.length - 1; i >= 0; i -= 1) {
+        if (live[i].end < now - 0.2) {
+          for (const n of live[i].nodes) {
+            try { n.disconnect(); } catch {}
+          }
+          live.splice(i, 1);
+        }
+      }
+    };
+    pump();
+    const timer = window.setInterval(pump, 250);
+    return {
+      stop(fade = 0.4) {
+        if (stopped) return;
+        stopped = true;
+        window.clearInterval(timer);
+        try {
+          const tt = audioCtx.currentTime;
+          kit.master.gain.cancelScheduledValues(tt);
+          kit.master.gain.setValueAtTime(kit.master.gain.value, tt);
+          kit.master.gain.linearRampToValueAtTime(0.0001, tt + fade);
+        } catch {}
+        window.setTimeout(() => {
+          for (const l of live) for (const n of l.nodes) {
+            try { n.disconnect(); } catch {}
+          }
+          try { kit.output.disconnect(); } catch {}
+        }, (fade + 0.3) * 1000);
+      },
+    };
+  }
+
+  const FACTORIES = { failed: createFailedScene, unlock: createUnlockScene, credits: createCreditsScene };
 
   // =====================================================================================
   // AUDIO — synthesized score, rendered once per kind with OfflineAudioContext
@@ -2196,7 +3001,7 @@
         }).catch(() => {});
       }
     };
-    return { R, tone, noise, kick, thump, boom, clang, bell, beep, glitch, glass, pad, master, schedule };
+    return { R, tone, noise, kick, thump, boom, clang, bell, beep, glitch, glass, pad, master, schedule, queue, output: comp };
   }
 
   const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
@@ -2289,6 +3094,22 @@
       k.noise({ t: ct, dur: 0.015 + k.R() * 0.03, type: 'highpass', f0: 2000 + k.R() * 4000, gain: 0.075, pan: (k.R() - 0.5) * 1.4, wet: 0.2 });
     }
     k.noise({ t: 13.4, dur: 0.8, type: 'highpass', f0: 3000, f1: 9000, gain: 0.22, rise: true, wet: 0.3 });
+
+    // ---- pressure (0 - 14.2): a sub-bass drone that keeps tightening, a heartbeat that never stops and
+    // speeds up, a dissonant low cluster under the anomaly, heavier countdown hits, then total silence ----
+    k.pad({ t0: 0.25, t1: UNLOCK_SILENCE[0], freqs: [36.71, 55.0], gain: 0.06, cutoff: 150, type: 'sawtooth', attack: 7.5, release: 0.04, wet: 0.08 });
+    k.pad({ t0: 6.9, t1: UNLOCK_SILENCE[0], freqs: [41.2, 43.65], gain: 0.05, cutoff: 220, type: 'sawtooth', attack: 3.0, release: 0.04, wet: 0.1 });
+    k.pad({ t0: 10.6, t1: UNLOCK_SILENCE[0], freqs: [55.0, 58.27, 82.41], gain: 0.045, cutoff: 420, type: 'sawtooth', attack: 2.4, release: 0.04, wet: 0.12 });
+    for (const b of unlockHeartbeats()) {
+      if (b.t < 2.4 || b.t >= UNLOCK_SILENCE[0] - 0.05) continue; // the sealed card keeps its own thumps
+      k.tone({ t: b.t, dur: b.main ? 0.34 : 0.24, f0: b.main ? 64 : 58, f1: 36, gain: b.g * (b.main ? 0.75 : 0.55), a: 0.003, wet: 0.04 });
+      if (b.main) k.thump(b.t, b.g * 0.55);
+    }
+    for (const ct of [12.0, 12.6, 13.2]) k.boom(ct, 0.42, 0.7);
+    k.master.gain.setValueAtTime(0.74, UNLOCK_SILENCE[0] - 0.02);
+    k.master.gain.linearRampToValueAtTime(0.0001, UNLOCK_SILENCE[0] + 0.03);
+    k.master.gain.setValueAtTime(0.0001, UNLOCK_SILENCE[1] - 0.02);
+    k.master.gain.linearRampToValueAtTime(0.74, 14.2);
 
     // ---- E: shatter + reveal (14.2 - 19.6) — impact SFX underneath the real YOUNITHM climax preview ----
     k.glass(14.2, 0.95, 0.12, 80);
@@ -2391,6 +3212,7 @@
         H = h;
         canvas.width = w;
         canvas.height = h;
+        opts.dpr = dpr;
         scene = factory(W, H, opts);
       }
     };
@@ -2400,6 +3222,12 @@
     const duration = scene.duration;
     let acc = 0;
     let segStart = performance.now();
+    let speedScale = 1;
+    let holdingSpeedup = false;
+    let holdTimer = 0;
+    let holdPointerId = null;
+    let holdDownAt = 0;
+    let holdActivated = false;
     let paused = false;
     let finished = false;
     let raf = 0;
@@ -2412,7 +3240,22 @@
     let previewGain = null;
     let previewStartAtCtx = 0;
     let previewBuf = null;
-    const now = () => (paused ? acc : acc + (performance.now() - segStart) / 1000);
+    let creditsMusic = null;
+    let creditsFileBuf = null;
+    const creditsCfg = kind === 'credits' ? creditsConfig() : null;
+    const commitClock = () => {
+      if (paused) return acc;
+      const p = performance.now();
+      acc += ((p - segStart) / 1000) * speedScale;
+      segStart = p;
+      return acc;
+    };
+    const setSpeedScale = (nextScale) => {
+      if (speedScale === nextScale) return;
+      commitClock();
+      speedScale = nextScale;
+    };
+    const now = () => (paused ? acc : acc + ((performance.now() - segStart) / 1000) * speedScale);
 
     const stopPreview = (fade = 0.08) => {
       if (!previewSrc || !audioCtx) return;
@@ -2485,6 +3328,10 @@
 
     const stopAudio = (fade = 0.06) => {
       stopPreview(fade);
+      if (creditsMusic) {
+        creditsMusic.stop(Math.max(fade, 0.12));
+        creditsMusic = null;
+      }
       if (!src || !audioCtx) return;
       const s = src;
       const gn = srcGain;
@@ -2502,6 +3349,17 @@
     };
     const startAudio = () => {
       if (!audioCtx || finished || paused || skipFrom >= 0) return;
+      if (kind === 'credits') {
+        if (creditsCfg.music && creditsCfg.music.src && !creditsFileBuf) return; // waiting for the file
+        const goCredits = () => {
+          if (finished || paused || skipFrom >= 0) return;
+          if (creditsMusic) creditsMusic.stop(0.05);
+          creditsMusic = startCreditsMusic(audioCtx, now(), creditsFileBuf, Number(creditsCfg.music?.volume) || 0.9);
+        };
+        if (audioCtx.state !== 'running') audioCtx.resume().then(goCredits, () => {});
+        else goCredits();
+        return;
+      }
       if (previewBuf) startPreview();
       if (!audioBuf) return;
       if (src) {
@@ -2541,7 +3399,18 @@
         go();
       }
     };
-    if (audioCtx) {
+    if (audioCtx && kind === 'credits') {
+      if (creditsCfg.music && creditsCfg.music.src) {
+        loadPreviewAudioOnce(creditsCfg.music.src, audioCtx).then((buf) => {
+          if (finished) return;
+          creditsFileBuf = buf;
+          if (!buf) creditsCfg.music = { volume: creditsCfg.music.volume }; // file missing: synthesized piece
+          startAudio();
+        });
+      } else {
+        startAudio();
+      }
+    } else if (audioCtx) {
       prepare(kind).then((buf) => {
         audioBuf = buf;
         startAudio();
@@ -2561,8 +3430,15 @@
     const cleanup = () => {
       cancelAnimationFrame(raf);
       window.clearInterval(watchdog);
+      window.clearTimeout(holdTimer);
+      holdTimer = 0;
       document.removeEventListener('visibilitychange', onVis);
-      canvas.removeEventListener('pointerdown', onTap);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('blur', onPointerCancel);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', fit);
     };
     const finish = (natural) => {
@@ -2572,6 +3448,7 @@
       // Natural end lets the final SFX shimmer ring out; preview fades out cleanly in all cases.
       stopPreview(natural ? 0.12 : 0.18);
       if (!natural) stopAudio(0.18);
+      else if (creditsMusic) stopAudio(1.2);
       if (natural !== null) onDone?.();
     };
     const frame = () => {
@@ -2600,6 +3477,24 @@
       }
       try {
         scene.draw(g, t);
+        if (kind === 'credits' && holdingSpeedup) {
+          const uHud = H / 720;
+          const bw = 92 * uHud;
+          const bh = 30 * uHud;
+          const bx = W - bw - 22 * uHud;
+          const by = H - bh - 18 * uHud;
+          g.save();
+          g.setTransform(1, 0, 0, 1, 0, 0);
+          g.fillStyle = 'rgba(42, 46, 68, 0.56)';
+          rrect(g, bx, by, bw, bh, bh * 0.5);
+          g.fill();
+          g.fillStyle = '#ffffff';
+          g.font = `800 ${Math.round(13 * uHud)}px ${SANS}`;
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText('>> 4×', bx + bw * 0.5, by + bh * 0.5);
+          g.restore();
+        }
       } catch {
         finish(true);
       }
@@ -2608,6 +3503,7 @@
       if (finished) return;
       if (document.hidden) {
         if (!paused) {
+          onPointerCancel();
           acc = now();
           paused = true;
           cancelAnimationFrame(raf);
@@ -2621,10 +3517,65 @@
         raf = requestAnimationFrame(frame);
       }
     };
-    const onTap = () => {
+    const triggerSkip = () => {
       if (!skippable || finished || skipFrom >= 0 || now() < 0.6) return;
+      setSpeedScale(1);
+      holdingSpeedup = false;
       skipFrom = now();
       stopAudio(0.25);
+    };
+    const onPointerDown = (ev) => {
+      if (finished || skipFrom >= 0) return;
+      if (kind !== 'credits') {
+        triggerSkip();
+        return;
+      }
+      if (holdPointerId != null) return;
+      holdPointerId = ev.pointerId ?? 'mouse';
+      holdDownAt = performance.now();
+      holdActivated = false;
+      window.clearTimeout(holdTimer);
+      holdTimer = window.setTimeout(() => {
+        if (finished || skipFrom >= 0 || holdPointerId == null) return;
+        holdActivated = true;
+        holdingSpeedup = true;
+        setSpeedScale(4.0);
+      }, 200);
+    };
+    const onPointerCancel = () => {
+      window.clearTimeout(holdTimer);
+      holdTimer = 0;
+      holdPointerId = null;
+      if (holdingSpeedup) {
+        holdingSpeedup = false;
+        setSpeedScale(1);
+      }
+    };
+    const onPointerUp = (ev) => {
+      if (kind !== 'credits') return;
+      const pid = ev.pointerId ?? 'mouse';
+      if (holdPointerId == null || (ev.pointerId != null && holdPointerId !== pid)) return;
+      const wasHeld = holdActivated || (performance.now() - holdDownAt >= 200);
+      onPointerCancel();
+      if (!wasHeld) triggerSkip();
+    };
+    const onKeyDown = (ev) => {
+      if (kind !== 'credits' || finished || skipFrom >= 0) return;
+      if (ev.code === 'Space' || ev.code === 'ArrowDown' || ev.code === 'ArrowRight') {
+        if (!holdingSpeedup) {
+          holdingSpeedup = true;
+          setSpeedScale(4.0);
+        }
+      }
+    };
+    const onKeyUp = (ev) => {
+      if (kind !== 'credits') return;
+      if (ev.code === 'Space' || ev.code === 'ArrowDown' || ev.code === 'ArrowRight') {
+        if (holdingSpeedup) {
+          holdingSpeedup = false;
+          setSpeedScale(1);
+        }
+      }
     };
     // Watchdog: if frames stop arriving while visible (GPU hang, throttled WebView) or the clock
     // overruns, end the cutscene anyway so the player can never be stuck on a black screen.
@@ -2633,13 +3584,18 @@
       if (performance.now() - lastFrameAt > 3000 || now() > duration + 3) finish(true);
     }, 500);
     document.addEventListener('visibilitychange', onVis);
-    canvas.addEventListener('pointerdown', onTap);
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    window.addEventListener('blur', onPointerCancel);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', fit);
     raf = requestAnimationFrame(frame);
 
     return {
       abort() { finish(null); },
-      skip() { onTap(); },
+      skip() { triggerSkip(); },
       get time() { return now(); },
     };
   }

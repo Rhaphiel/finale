@@ -7,6 +7,7 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -37,6 +38,14 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        // Where the device supports it, run at clocks it can hold: a phone that heats up mid-song then
+        // keeps a steady frame rate instead of dropping into thermal throttling steps.
+        if (Build.VERSION.SDK_INT >= 24) {
+            PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+            if (power != null && power.isSustainedPerformanceModeSupported()) {
+                getWindow().setSustainedPerformanceMode(true);
+            }
+        }
         game = createGameView();
         setContentView(game);
         if (Build.VERSION.SDK_INT >= 33) {
@@ -54,6 +63,11 @@ public final class MainActivity extends Activity {
         game.setLongClickable(false);
         game.setOnLongClickListener(v -> true);
         game.setHapticFeedbackEnabled(false);
+        // Keep the renderer process at foreground priority while the game is on screen, so the system
+        // does not deprioritise it (and its audio/rAF) under memory or CPU pressure.
+        if (Build.VERSION.SDK_INT >= 26) {
+            game.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
+        }
         WebSettings settings = game.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);

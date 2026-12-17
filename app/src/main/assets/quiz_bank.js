@@ -12,7 +12,6 @@ window.QUIZ_BANK = [
   {"speaker": "水瓶", "line": "我建议你最好把方向摆正", "prompt": "谁第一次说这句话", "distractors": ["塩", "BlooDNYAA", "CSCP0000"]},
   {"speaker": "水瓶", "line": "我明明是该松的时候松，该紧的时候紧", "distractors": ["淼", "橘九", "方便面"]},
   {"speaker": "宁宁可爱捏", "line": "等我下班回来看一下", "distractors": ["若飞", "996", "瑶光猫"]},
-  {"speaker": "曲", "line": "我要把你们都c了！！！", "distractors": ["Lament", "1221", "无宇"]},
   {"speaker": "塩", "line": "我现在能拍我的果照", "distractors": ["水森", "茜特菈莉", "朝晖夕阳"]},
   {"speaker": "橘九", "line": "不要玩烤了喵，来玩我喵", "distractors": ["淼", "七海", "aaa"]},
   {"speaker": "H12838", "line": "好粗好大🥵🥵", "distractors": ["洗衣机", "无宇", "佑"]},

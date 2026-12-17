@@ -1,0 +1,5 @@
+# Caddy obtains and renews the HTTPS certificate for this domain by itself (ports 80 and 443 must be open).
+{$LB_DOMAIN} {
+	encode gzip
+	reverse_proxy 127.0.0.1:{$LB_PORT}
+}

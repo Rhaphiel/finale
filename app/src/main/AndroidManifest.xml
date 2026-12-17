@@ -4,8 +4,11 @@
     android:versionCode="1"
     android:versionName="0.1.0">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+    <!-- YOUNITHM online leaderboard (HTTPS only; the game itself stays fully offline) -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
+        android:hardwareAccelerated="true"
         android:enableOnBackInvokedCallback="true"
         android:icon="@drawable/finale_icon"
         android:label="排位群终章"

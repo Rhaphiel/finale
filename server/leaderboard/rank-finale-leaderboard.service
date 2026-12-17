@@ -1,0 +1,22 @@
+[Unit]
+Description=rank-finale YOUNITHM leaderboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rflb
+Group=rflb
+WorkingDirectory=/opt/rank-finale-leaderboard
+EnvironmentFile=/opt/rank-finale-leaderboard/.env
+ExecStart=/usr/bin/env python3 /opt/rank-finale-leaderboard/leaderboard_server.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/rank-finale-leaderboard
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

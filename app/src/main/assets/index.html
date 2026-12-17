@@ -10,16 +10,20 @@
   <link rel="apple-touch-icon" href="charts/you_and_aizu_cover.png">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#67f0d6">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' rankfinale:; style-src 'self' rankfinale: 'unsafe-inline'; img-src 'self' rankfinale: data: blob:; font-src 'self' rankfinale:; media-src 'self' rankfinale: blob:; script-src 'self' rankfinale:; connect-src 'self' rankfinale:; object-src 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' rankfinale:; style-src 'self' rankfinale: 'unsafe-inline'; img-src 'self' rankfinale: data: blob:; font-src 'self' rankfinale:; media-src 'self' rankfinale: blob:; script-src 'self' rankfinale:; connect-src 'self' rankfinale: https:; object-src 'none'; base-uri 'none'">
   <title>排位群终章</title>
-  <link rel="stylesheet" href="ui.css?v=43">
-  <script defer src="quiz_bank.js?v=43"></script>
-  <script defer src="charts/you_and_aizu.js?v=43"></script>
-  <script defer src="charts/younithm.js?v=43"></script>
-  <script defer src="cutscene.js?v=43"></script>
-  <script defer src="opensekai_engine.js?v=43"></script>
-  <script defer src="mmw_renderer.js?v=43"></script>
-  <script defer src="app.js?v=43"></script>
+  <link rel="stylesheet" href="ui.css?v=48">
+  <script defer src="quiz_bank.js?v=48"></script>
+  <script defer src="charts/you_and_aizu.js?v=48"></script>
+  <script defer src="charts/younithm.js?v=48"></script>
+  <script defer src="credits_config.js?v=48"></script>
+  <script defer src="cutscene.js?v=48"></script>
+  <script defer src="opensekai_engine.js?v=48"></script>
+  <script defer src="opensekai_judge.js?v=48"></script>
+  <script defer src="mmw_renderer.js?v=48"></script>
+  <script defer src="leaderboard_config.js?v=48"></script>
+  <script defer src="leaderboard.js?v=48"></script>
+  <script defer src="app.js?v=48"></script>
 </head>
 <body>
   <main id="game" aria-label="排位群终章">
@@ -459,7 +463,10 @@
               </div>
             </div>
             <div class="ready-quick-bar">
-              <span id="ready-settings-chip">流速 10.0 延迟 0</span>
+              <div id="ready-settings-chip" class="ready-settings-stack">
+                <span id="ready-settings-speed">流速 10.0</span>
+                <span id="ready-settings-offset">延迟 0</span>
+              </div>
             </div>
             <!-- 10-Second Auto-Start Countdown after Episode 1 -->
             <div class="ready-auto-countdown" id="ready-auto-countdown" hidden>
@@ -468,6 +475,15 @@
               </div>
               <div class="rac-track" aria-hidden="true"><i id="ready-countdown-fill" style="width: 100%"></i></div>
             </div>
+          </div>
+          <!-- YOUNITHM online leaderboard (Arcaea-style 我的排名 / 全部排名); hidden when no server is configured -->
+          <div class="ss-lb" id="ss-lb" hidden>
+            <div class="ss-lb-head" role="tablist">
+              <button type="button" class="ss-lb-tab is-active" id="ss-lb-tab-me" role="tab" aria-selected="true" data-lb-tab="me" data-se="choice">我的排名</button>
+              <button type="button" class="ss-lb-tab" id="ss-lb-tab-all" role="tab" aria-selected="false" data-lb-tab="all" data-se="choice">全部排名</button>
+              <span class="ss-lb-status" id="ss-lb-status"></span>
+            </div>
+            <ol class="ss-lb-list" id="ss-lb-list"></ol>
           </div>
         </div>
 
@@ -546,6 +562,9 @@
                 <button type="button" id="ss-ready-anomaly-btn" class="ss-anomaly-btn" data-se="decide" hidden>
                   <span id="ss-anomaly-btn-label">异象</span>
                 </button>
+                <button type="button" id="ss-ready-credits-btn" class="ss-anomaly-btn ss-credits-btn" data-se="decide" hidden>
+                  <span>STAFF</span>
+                </button>
               </div>
             </div>
           </div>
@@ -580,7 +599,7 @@
               </div>
             </div>
             <div class="score-num-row">
-              <strong id="rhythm-score">0000000</strong>
+              <strong id="rhythm-score"><span class="score-lead">0000000</span><span class="score-val"></span></strong>
               <span id="live-score-gain" class="score-gain" aria-hidden="true"></span>
             </div>
           </div>
@@ -604,6 +623,8 @@
           </button>
         </div>
       </header>
+
+      <div class="live-auto-badge" id="live-auto-badge" hidden><svg class="svg-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 18.5a3 3 0 1 1-2-2.83V5.5l12-2.5v12a3 3 0 1 1-2-2.83V7.4l-8 1.66Z"/></svg>AUTO LIVE</div>
 
       <div class="rhythm-stage-wrap">
         <div class="rhythm-stage" id="rhythm-notes" aria-label="十二轨谱面区">
@@ -723,10 +744,16 @@
             </div>
           </div>
 
-          <!-- End-of-Live Clear Banner Overlay (LIVE FINISH / LIVE CLEAR / FULL COMBO! / ALL PERFECT!!) -->
+          <!-- End-of-Live Clear Banner Overlay (Extracted Official PJSK LIVE FINISH / LIVE CLEAR / FULL COMBO! / ALL PERFECT!!) -->
           <div class="live-end-banner" id="live-end-banner" hidden>
-            <div class="live-end-ribbon" id="live-end-ribbon">
-              <strong id="live-end-text">LIVE CLEAR</strong>
+            <div class="live-end-stage" id="live-end-ribbon">
+              <div class="live-end-ring" aria-hidden="true"></div>
+              <div class="live-end-ring is-outer" aria-hidden="true"></div>
+              <span class="live-end-echo is-top" id="live-end-echo-top" aria-hidden="true">LIVE CLEAR!</span>
+              <span class="live-end-echo is-bot" id="live-end-echo-bot" aria-hidden="true">LIVE CLEAR!</span>
+              <img class="live-end-wordmark" id="live-end-wordmark" src="pjsk/live/end_live_clear.png" alt="LIVE CLEAR!">
+              <strong class="sr-only" id="live-end-text">LIVE CLEAR!</strong>
+              <div class="live-end-sparkles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
             </div>
           </div>
 
@@ -973,7 +1000,7 @@
         <div class="ps-preview-card" aria-hidden="true">
           <div class="ps-preview-lane">
             <div class="ps-preview-cover" id="ps-preview-cover"></div>
-            <div class="ps-preview-note"></div>
+            <div class="ps-preview-note" id="ps-preview-note" data-skin="02"></div>
             <div class="ps-preview-judge"></div>
           </div>
           <span class="ps-preview-cap" id="ps-preview-cap">流速 10.0 · 上隐 0%</span>
@@ -1009,7 +1036,14 @@
       </div>
 
       <h3 class="ps-section-title">演出辅助设置</h3>
-      <div class="ps-three-col">
+      <div class="ps-assist-grid">
+        <div class="ps-mini-ctrl">
+          <div class="ps-bar-label">音符样式</div>
+          <div class="ps-radio-pair" data-choice-key="noteSkin">
+            <button type="button" class="ps-radio" data-val="01" data-se="decide"><i></i><span>样式 1</span></button>
+            <button type="button" class="ps-radio" data-val="02" data-se="decide"><i></i><span>样式 2</span></button>
+          </div>
+        </div>
         <div class="ps-mini-ctrl">
           <div class="ps-bar-label">同时按下提示线</div>
           <div class="ps-radio-pair" data-toggle-key="syncLine">
@@ -1029,6 +1063,19 @@
           <div class="ps-radio-pair" data-toggle-key="mirror">
             <button type="button" class="ps-radio" data-val="true" data-se="decide"><i></i><span>开启</span></button>
             <button type="button" class="ps-radio" data-val="false" data-se="decide"><i></i><span>关闭</span></button>
+          </div>
+        </div>
+        <div class="ps-mini-ctrl">
+          <div class="ps-bar-label">低特效模式</div>
+          <div class="ps-radio-pair" data-toggle-key="lowFx">
+            <button type="button" class="ps-radio" data-val="true" data-se="decide"><i></i><span>开启</span></button>
+            <button type="button" class="ps-radio" data-val="false" data-se="decide"><i></i><span>关闭</span></button>
+          </div>
+        </div>
+        <div class="ps-mini-ctrl" id="settings-credits-ctrl" hidden>
+          <div class="ps-bar-label">制作组名单</div>
+          <div class="ps-action-pair">
+            <button type="button" class="ps-sbtn ps-action-btn" id="settings-credits-btn" data-se="decide">查看制作组名单</button>
           </div>
         </div>
       </div>

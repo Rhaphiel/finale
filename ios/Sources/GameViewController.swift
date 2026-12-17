@@ -238,6 +238,9 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default, options: [])
+            // Ask for a 5 ms I/O buffer: hit sounds and the song clock follow the touch more closely
+            // (iOS may grant a larger one; WebKit still picks its own render size on top of it).
+            try? session.setPreferredIOBufferDuration(0.005)
             try session.setActive(true)
         } catch {
             // Continue with default audio session if activation fails.
