@@ -3400,7 +3400,7 @@
       }
       if (!lit) {
         for (const pt of activeTouches12k.values()) {
-          if (pt.lane >= zMin - 0.2 && pt.lane <= zMax + 0.2) { lit = true; break; }
+          if (!pt.above && pt.lane >= zMin - 0.2 && pt.lane <= zMax + 0.2) { lit = true; break; }
         }
       }
       lanes12k[z]?.classList.toggle('is-lit', lit);
@@ -3436,6 +3436,7 @@
       stopSongAudio();
       judgeSession?.reset();
       pendingTouchEvents.length = 0;
+      notifyJudgeSim('pause');
     }
     if (pauseDialog) {
       pauseDialog.hidden = false;
@@ -3593,6 +3594,7 @@
     if (liveClock) liveClock.reset(performance.now());
     if (mmwAutoScaler) mmwAutoScaler.pause();
     setPadState();
+    notifyJudgeSim('stop');
   }
 
   function populateIntroOverlay() {
@@ -3985,6 +3987,7 @@
     running = true;
     paused = false;
     startedAt = performance.now();
+    liveRunSeq += 1;
     pendingTouchEvents.length = 0;
     judgedTouchTimes.clear();
     lastInputFrameNow = startedAt;
@@ -4292,6 +4295,7 @@
       if (soundEnabled && seKey) playSe(seKey, isTick ? 0.42 : 0.78);
     }
     showJudgement(label, performance.now(), offsetMs, desc === 'FAST' || desc === 'LATE' ? desc : 'NONE');
+    notifyJudgeSim('judge', { noteAt: note.at, part, label, desc: desc || 'NONE', offsetMs, critical: crit, lane: fx ? fx.lane : note.lane, w: fx ? fx.w : note.w });
     checkBossLifeFail();
   }
 
@@ -4357,20 +4361,35 @@
     // Exact OpenSekai monotonic AudioClockDrift (9-sample lower-quartile dead-band + 1%/2s slew, NEVER steps backwards)
     let elapsed;
     if (liveClock) {
+      // QA 判定模拟插件若正在用 4ms 定时器推进同一只 LiveClock，rAF 回调就不再把它往回拨
+      // （rAF 的 now 是 vsync 时刻，可能略早于刚触发过的定时器时刻，否则会重复计时）。
+      let clockNow = now;
+      if (window.FinaleJudgeSimHost && window.FinaleJudgeSimHost._clockTimerDriven && liveClock.lastPerfMs > clockNow) {
+        clockNow = liveClock.lastPerfMs;
+      }
       let audioMs = null;
       if (songClockActive && seCtx && seCtx.state === 'running') {
-        audioMs = (heardContextTime(seCtx, now) - songClockZeroCtx) * 1000;
+        audioMs = (heardContextTime(seCtx, clockNow) - songClockZeroCtx) * 1000;
       } else if (songAudioEl && !songAudioEl.paused && songAudioEl.currentTime > 0) {
         audioMs = songAudioEl.currentTime * 1000 + activeAudioLeadInMs;
       }
-      const musicMs = liveClock.step(now, audioMs);
+      const musicMs = liveClock.step(clockNow, audioMs);
       elapsed = musicMs - liveSettings.offset;
     } else {
       elapsed = (now - startedAt) - liveSettings.offset;
     }
 
+    // QA 判定模拟插件：与判定同一帧、同一音乐时钟生成模拟触摸事件（随后由真实的 pointer 处理器入队）
+    judgeSimElapsed = elapsed;
+    if (window.FinaleJudgeSim && typeof window.FinaleJudgeSim.onHostFrame === 'function') {
+      try { window.FinaleJudgeSim.onHostFrame(now, elapsed); } catch (err) { console.error('[FinaleJudgeSim]', err); }
+    }
+
     // Process queued pointer & keyboard events through OpenSekai's multi-touch pipeline before rendering!
     processOpenSekaiInputFrame(now, elapsed);
+    if (window.FinaleJudgeSim && typeof window.FinaleJudgeSim.onHostFramePost === 'function') {
+      try { window.FinaleJudgeSim.onHostFramePost(now, elapsed); } catch (err) { console.error('[FinaleJudgeSim]', err); }
+    }
     if (!running) return;
     if (mmwAutoScaler) mmwAutoScaler.tick(now);
 
@@ -5209,44 +5228,40 @@
       });
     }
   });
-  // Exact Collinear Perspective Multi-Touch Handler (OpenSekai TouchLane + LiveInputRouter!)
-  function clientPointToNormX(clientX, clientY) {
+  // Project SEKAI-style Full-Width Bottom Multi-Touch Judge Band (~45-48% screen height around the judgement line):
+  // Maps horizontal touch X directly onto the 12 judgement-line columns (zero lateral drift above/below the judge line),
+  // and clamps outer screen margins cleanly to lane 0 / lane 11 so every pixel inside the bottom judge band registers.
+  function clientPointToNormX(clientX) {
     const rect = noteField.getBoundingClientRect();
     const xPct = ((clientX - rect.left) / Math.max(1, rect.width)) * 100;
-    const yPct = ((clientY - rect.top) / Math.max(1, rect.height)) * 100;
-    const sTouch = Math.max(0.28, (yPct - laneGeo.yVanish) / (laneGeo.yJudge - laneGeo.yVanish));
-    const wAtY = sTouch * laneGeo.wJudge;
-    return (xPct - 50) / wAtY + 0.5;
+    return (xPct - 50) / laneGeo.wJudge + 0.5;
   }
 
-  // OpenSekai TouchLane.Resolve: lane-centre coordinate (lane i = i-0.5 .. i+0.5), pulled onto the outer lane
-  // within a tolerance, OUTSIDE beyond it.
-  const TOUCH_LANE_TOLERANCE = 1.5;
   function resolveTouchLane(edgeLane) {
-    const c = edgeLane - 0.5;
-    if (c < -TOUCH_LANE_TOLERANCE || c > 11 + TOUCH_LANE_TOLERANCE) return -Infinity;
-    return Math.max(0, Math.min(11, c));
+    return Math.max(0, Math.min(11, edgeLane - 0.5));
   }
-  // LiveInputRouter: a touch that starts above the stage's judgement area (3.5 of the 8.42 world units between
-  // the judgement line and the spawn point) never judges until it is released.
+
+  // Active judge band: 21% of screen height above the judgement line down to the very bottom edge of the screen
+  // (~47-50% of screen height centered on the judgement line, matching real PJSK on 16:9, 20:9, and 4:3 iPads).
   function startsAboveJudgeArea(clientY) {
     const rect = noteField.getBoundingClientRect();
-    const yPct = ((clientY - rect.top) / Math.max(1, rect.height)) * 100;
-    return yPct < laneGeo.yJudge - (laneGeo.yJudge - laneGeo.yTop) * (3.5 / 8.42);
+    const screenH = Math.max(1, window.innerHeight || document.documentElement.clientHeight || rect.height);
+    const judgeScreenY = rect.top + (laneGeo.yJudge / 100) * rect.height;
+    return clientY < judgeScreenY - screenH * 0.21;
   }
 
   if (touchSurfaceEl) {
     touchSurfaceEl.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
+      if (startsAboveJudgeArea(event.clientY)) return;
       try { touchSurfaceEl.setPointerCapture?.(event.pointerId); } catch {}
-      const normX = clientPointToNormX(event.clientX, event.clientY);
-      const edgeLane = Math.max(-1.5, Math.min(13.5, normX * 12));
-      const above = startsAboveJudgeArea(event.clientY);
-      const centerLane = above ? -Infinity : resolveTouchLane(normX * 12);
+      const normX = clientPointToNormX(event.clientX);
+      const edgeLane = Math.max(0, Math.min(12, normX * 12));
+      const centerLane = resolveTouchLane(normX * 12);
       const ts = event.timeStamp || performance.now();
       activeTouches12k.set(event.pointerId, {
-        above,
-        lane: Math.max(0, Math.min(12, edgeLane)),
+        above: false,
+        lane: edgeLane,
         centerLane,
         lastX: event.clientX,
         lastY: event.clientY,
@@ -5274,15 +5289,15 @@
       const list = (samples && samples.length > 0) ? samples : [event];
       for (let i = 0; i < list.length; i += 1) {
         const s = list[i];
-        const normX = clientPointToNormX(s.clientX, s.clientY);
-        const edgeLane = Math.max(-1.5, Math.min(13.5, normX * 12));
-        const centerLane = pt.above ? -Infinity : resolveTouchLane(normX * 12);
+        const normX = clientPointToNormX(s.clientX);
+        const edgeLane = Math.max(0, Math.min(12, normX * 12));
+        const centerLane = resolveTouchLane(normX * 12);
         const prevCenterLane = pt.centerLane;
         const domDx = s.clientX - pt.lastX;
         const domDy = s.clientY - pt.lastY;
         const ts = s.timeStamp || performance.now();
         const dtMs = Math.max(0, ts - pt.lastTimeStamp);
-        pt.lane = Math.max(0, Math.min(12, edgeLane));
+        pt.lane = edgeLane;
         pt.centerLane = centerLane;
         pt.lastX = s.clientX;
         pt.lastY = s.clientY;
@@ -5533,4 +5548,55 @@
   setSongSelectMode('select');
   saveStory();
   show('title', false);
+
+  // ===== QA 判定模拟插件宿主桥（judge_sim.js） =====
+  // 只读状态 + 同帧时钟回调。插件只在 #rhythm-touch-surface 上派发 PointerEvent，判定仍全部走游戏原有输入链路。
+  let judgeSimElapsed = 0;
+  let liveRunSeq = 0;
+  function notifyJudgeSim(kind, payload) {
+    const sim = window.FinaleJudgeSim;
+    if (!sim) return;
+    try {
+      if (kind === 'judge') {
+        if (typeof sim.onHostJudgement === 'function') sim.onHostJudgement(payload);
+      } else if (typeof sim.onHostLifecycle === 'function') {
+        sim.onHostLifecycle(kind, payload);
+      }
+    } catch (err) { console.error('[FinaleJudgeSim]', err); }
+  }
+  window.FinaleJudgeSimHost = {
+    isLive: () => Boolean(running && screen === 'rhythm'),
+    isPaused: () => Boolean(paused),
+    isAutoLive: () => Boolean(autoLiveRun),
+    isAutoLiveEnabled: () => Boolean(autoLiveEnabled),
+    disableAutoLive: () => { if (autoLiveEnabled) { autoLiveEnabled = false; syncAutoLiveUi(); } },
+    getRunId: () => liveRunSeq,
+    getNotes: () => notes,
+    getElapsed: () => judgeSimElapsed,
+    // QA 插件用：在两次 rAF 之间按真实时间/音频输出时间推进 LiveClock，避免 100ms 的 dt 上限 + 漂移窗口
+    // 在渲染卡顿时让音乐时钟暂时落后于实际声音。只影响模拟输入自己的计时，判定仍用同一个 LiveClock。
+    syncClock: (perfNow) => {
+      if (!running || paused || !liveClock) return judgeSimElapsed;
+      try {
+        let audioMs = null;
+        if (songClockActive && seCtx && seCtx.state === 'running') {
+          audioMs = (heardContextTime(seCtx, perfNow) - songClockZeroCtx) * 1000;
+        } else if (songAudioEl && !songAudioEl.paused && songAudioEl.currentTime > 0) {
+          audioMs = songAudioEl.currentTime * 1000 + activeAudioLeadInMs;
+        }
+        const m = liveClock.step(perfNow, audioMs);
+        judgeSimElapsed = m - liveSettings.offset;
+      } catch {}
+      return judgeSimElapsed;
+    },
+    getReleaseTails: () => shouldJudgeReleaseTails(songData?.id),
+    getTotalJudgements: () => totalJudgements,
+    getJudgements: () => ({ ...judgeCounts }),
+    getScore: () => score,
+    getGeometry: () => ({ wJudge: laneGeo.wJudge, yJudge: laneGeo.yJudge }),
+    getSongInfo: () => {
+      const d = getActiveDiff();
+      return { songId: songData?.id || '', diffId: selectedDiff || '', title: songData?.title || '', diffLabel: d?.label || '', lastMoment: chartLastMoment };
+    },
+  };
 })();

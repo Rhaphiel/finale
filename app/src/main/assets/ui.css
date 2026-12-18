@@ -563,6 +563,9 @@ p, h1, h2, blockquote, dl, dd { margin: 0; }
   border-radius: 999px;
   background: linear-gradient(135deg, #5ef0d6 0%, #38c9e0 100%);
   color: #24304a;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .rank-lbl { font-size: calc(10 * var(--u)); font-weight: 900; }
 .rank-num { font-size: calc(15 * var(--u)); font-weight: 900; font-variant-numeric: tabular-nums; }
@@ -2954,17 +2957,20 @@ p, h1, h2, blockquote, dl, dd { margin: 0; }
   box-shadow: 0 0 9px rgba(255, 210, 68, 0.95);
 }
 
-/* Unified Perspective Multi-Touch Surface (4K & 12K, zero keyboard labels!) */
+/* Full-Width Bottom Multi-Touch Judge Band (~45-48% screen height centered around judgement line; covers full viewport width & bottom edge on 4:3 iPads and 20:9 phones!) */
 .rhythm-touch-surface {
   position: absolute;
   left: 0;
   right: 0;
-  top: 30%;
+  top: 44%;
   bottom: 0;
   z-index: 7;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+}
+.rhythm:not([data-live-phase="playing"]) .rhythm-touch-surface {
+  pointer-events: none;
 }
 
 .pjsk-judge-pop {

@@ -36,3 +36,9 @@ python scripts/build_apk.py --sdk 'D:\android-sdk' --jdk 'C:\Program Files\Java\
 - `failed`（约 8.6 秒）：`YOUNITHM` 通关前血量归零时播放。看完一次之后，再次失败可点击屏幕跳过。
 
 文案、群友昵称和语录都在文件开头的 `CONTENT` 里，改完记得递增 `index.html` 的 `?v=`。每一帧只由时间决定，因此可以用 `FinaleCutscene.renderFrame()` 和 `FinaleCutscene.renderAudio()` 离线导出成视频，导出结果与游戏内画面逐帧一致。
+
+## 判定模拟插件（QA · JUDGE SIM）
+
+`app/src/main/assets/judge_sim.js` 是给开发者自测判定使用的悬浮插件：默认隐藏，在标题页左上角版本号连点 7 下（或 URL 加 `?judgesim=1` / `#judgesim`）唤出 `SIM` 圆钮与面板。打开「自动输入」后，进入 LIVE 会在合适的时刻向判定区派发模拟的 `PointerEvent`（点击 / 滑动 / 长按），走游戏真实的判定链路，可用于验证谱面、判定窗口与输入处理。
+
+详细用法、实现与验证记录见 [JUDGE_SIM.md](JUDGE_SIM.md)。
