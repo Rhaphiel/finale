@@ -723,8 +723,10 @@
     ctx.globalAlpha = prevAlpha;
   }
 
-  // --- 7. Refresh-Rate-Agnostic Render-Resolution Governor ---
+  // --- 7. 120Hz-Priority Render-Resolution Governor (120Hz preferred, 60Hz fallback on 60Hz-only displays) ---
   const RENDER_TIERS = [1.0, 0.85, 0.7];
+  const PREFERRED_MAX_FPS = 120;
+  const CAP_120_MIN_DRAW_MS = 1000 / PREFERRED_MAX_FPS - 0.55; // ~7.78ms: never skips true 120Hz (~8.33ms), caps 144-240Hz to 120Hz
   function createAutoScaler(onScaleChange, storageKey = 'rank-finale:render-tier:v1') {
     let tier = 0;
     try {
@@ -732,8 +734,8 @@
       if (Number.isInteger(saved) && saved >= 0 && saved < RENDER_TIERS.length) tier = saved;
     } catch {}
     let forced = null;
-    const intervals = new Float32Array(256);
-    const sorted = new Float32Array(256);
+    const intervals = new Float32Array(512);
+    const sorted = new Float32Array(512);
     let n = 0;
     let last = -1;
     let windowStart = -1;
@@ -741,11 +743,26 @@
     let badTotal = 0;
     let steps = 0;
     let lastChange = -1e9;
+    let detectedHz = (typeof window !== 'undefined' && window.__FINALE_TARGET_FPS__) ? window.__FINALE_TARGET_FPS__ : 60;
+    let capTo120 = false;
+    let lastDrawMs = -1e9;
     const save = () => { try { localStorage.setItem(storageKey, String(tier)); } catch {} };
     const scaleNow = () => (forced != null ? forced : RENDER_TIERS[tier]);
     return {
       getScale() { return scaleNow(); },
+      getDetectedHz() { return detectedHz; },
       setForced(scale) { forced = scale; },
+      // Only throttle canvas redraws on >135Hz displays (144/165/240Hz) to hold 120Hz target;
+      // on 120Hz and 60Hz displays, NEVER drop a frame!
+      shouldSkipRender(nowMs) {
+        if (!capTo120) {
+          lastDrawMs = nowMs;
+          return false;
+        }
+        if (nowMs - lastDrawMs < CAP_120_MIN_DRAW_MS) return true;
+        lastDrawMs = nowMs;
+        return false;
+      },
       reset() {
         n = 0;
         last = -1;
@@ -754,10 +771,13 @@
         badTotal = 0;
         steps = 0;
         lastChange = -1e9;
+        lastDrawMs = -1e9;
+        capTo120 = false;
       },
       pause() {
         last = -1;
         windowStart = -1;
+        lastDrawMs = -1e9;
         n = 0;
       },
       finishSong() {
@@ -782,6 +802,11 @@
         const view = sorted.subarray(0, n);
         view.sort();
         const median = view[n >> 1];
+        if (median > 1) {
+          const rawHz = 1000 / median;
+          detectedHz = rawHz >= 110 ? Math.min(PREFERRED_MAX_FPS, Math.round(rawHz)) : (rawHz >= 82 ? 90 : 60);
+          capTo120 = rawHz > 135;
+        }
         let longFrames = 0;
         const limit = Math.max(median * 1.6, median + 6);
         for (let i = 0; i < n; i += 1) if (intervals[i] > limit) longFrames += 1;

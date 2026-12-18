@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.view.Display;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -33,6 +34,7 @@ public final class MainActivity extends Activity {
     private static final String ENTRY_URL = "https://" + ASSET_HOST + "/index.html";
     private static final int BACKGROUND = Color.rgb(23, 18, 33);
     private WebView game;
+    private int targetRefreshHz = 60;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -53,6 +55,7 @@ public final class MainActivity extends Activity {
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::backInGame);
         }
         hideSystemBars();
+        configurePreferredRefreshRate();
         game.loadUrl(ENTRY_URL);
     }
 
@@ -83,6 +86,11 @@ public final class MainActivity extends Activity {
 
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return openBundledAsset(request);
+            }
+
+            @Override public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                view.evaluateJavascript("window.__FINALE_TARGET_FPS__=" + targetRefreshHz + ";", null);
             }
 
             // Renderer killed (low memory) or crashed: without this override Android kills the whole app.
@@ -234,6 +242,7 @@ public final class MainActivity extends Activity {
         if (name.endsWith(".otf")) return "font/otf";
         if (name.endsWith(".ttf")) return "font/ttf";
         if (name.endsWith(".mp3")) return "audio/mpeg";
+        if (name.endsWith(".wav")) return "audio/wav";
         if (name.endsWith(".ogg")) return "audio/ogg";
         if (name.endsWith(".mp4")) return "video/mp4";
         String mime = URLConnection.guessContentTypeFromName(name);
@@ -261,9 +270,68 @@ public final class MainActivity extends Activity {
         }
     }
 
+    @SuppressWarnings("deprecation")
+    private void configurePreferredRefreshRate() {
+        try {
+            Display display = (Build.VERSION.SDK_INT >= 30)
+                ? getDisplay()
+                : getWindowManager().getDefaultDisplay();
+            if (display == null) return;
+            Display.Mode current = display.getMode();
+            Display.Mode[] modes = display.getSupportedModes();
+            if (current == null || modes == null || modes.length == 0) return;
+
+            int curW = current.getPhysicalWidth();
+            int curH = current.getPhysicalHeight();
+            Display.Mode near120 = null;
+            float near120Diff = Float.MAX_VALUE;
+            Display.Mode bestUnderOrEq120 = null;
+            Display.Mode fallbackHigh = null;
+
+            for (Display.Mode m : modes) {
+                if (m.getPhysicalWidth() != curW || m.getPhysicalHeight() != curH) continue;
+                float hz = m.getRefreshRate();
+                if (hz >= 115f && hz <= 125f) {
+                    float diff = Math.abs(hz - 120f);
+                    if (diff < near120Diff) {
+                        near120Diff = diff;
+                        near120 = m;
+                    }
+                }
+                if (hz <= 125f) {
+                    if (bestUnderOrEq120 == null || hz > bestUnderOrEq120.getRefreshRate()) {
+                        bestUnderOrEq120 = m;
+                    }
+                } else {
+                    if (fallbackHigh == null || hz < fallbackHigh.getRefreshRate()) {
+                        fallbackHigh = m;
+                    }
+                }
+            }
+
+            Display.Mode chosen = (near120 != null)
+                ? near120
+                : (bestUnderOrEq120 != null ? bestUnderOrEq120 : fallbackHigh);
+            if (chosen == null) chosen = current;
+
+            float chosenHz = chosen.getRefreshRate();
+            targetRefreshHz = chosenHz >= 115f ? 120 : Math.max(60, Math.round(chosenHz));
+
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.preferredDisplayModeId = chosen.getModeId();
+            lp.preferredRefreshRate = chosenHz;
+            getWindow().setAttributes(lp);
+        } catch (Throwable ignored) {
+            targetRefreshHz = 60;
+        }
+    }
+
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) hideSystemBars();
+        if (hasFocus) {
+            hideSystemBars();
+            configurePreferredRefreshRate();
+        }
     }
 
     @Override public void onBackPressed() {
@@ -282,9 +350,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        configurePreferredRefreshRate();
         game.onResume();
         // Same hook iOS calls on willEnterForeground/didBecomeActive: revive a suspended AudioContext.
-        game.evaluateJavascript("window.finaleResumeAudio && window.finaleResumeAudio();", null);
+        game.evaluateJavascript("window.__FINALE_TARGET_FPS__=" + targetRefreshHz + ";window.finaleResumeAudio && window.finaleResumeAudio();", null);
     }
 
     @Override protected void onDestroy() {

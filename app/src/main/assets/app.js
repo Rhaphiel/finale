@@ -1454,25 +1454,16 @@
       return { ...defaultLiveSettings };
     }
   })();
-  // Exact OpenSekai Atlas (MIT) 60fps reference timing & playback engine
-  const OSE = window.OpenSekaiEngine;
-  // Project SEKAI judgement (opensekai_judge.js, ported from OpenSekai Atlas). Every grade comes from there.
-  const OSJ = window.OpenSekaiJudge;
+  // 1:1 Port of the Sonolus Project SEKAI Play Engine (MIT: sonolus-pjsekai-engine & sonolus-next-sekai-engine)
+  const SONOLUS = window.SonolusEngine;
   // You & 合図 (Malody 4K) has no release tail judgement; YOUNITHM (12K PJSK) follows its chart tails
   // (ordinary hold ends grade release; hiddenTail / traceTail / flickTail follow their chart type).
   function shouldJudgeReleaseTails(songId) {
     return songId !== 'you_and_aizu';
   }
-  // 5 cm/s per 1/60 s frame (JudgeTuning.SHIPPED_FLICK_DISTANCE_INCHES) in CSS px. A CSS px is about 1/160 in
-  // on Android phones/tablets and iPhones, about 1/132 in on a 9.7-13 inch iPad.
-  const FLICK_DISTANCE_PX = (() => {
-    const ua = navigator.userAgent || '';
-    const isIpad = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-    return (isIpad ? 132 : 160) * (5 / 2.54 / 60);
-  })();
   const timing = {
     beat: 480,
-    lead: Math.round(OSE ? OSE.noteDisplayOffsetTimeMs(liveSettings.speed) : (5507 / liveSettings.speed)),
+    lead: Math.round(SONOLUS ? SONOLUS.preemptTimeMs(liveSettings.speed) : (5507 / liveSettings.speed)),
     firstNote: 1800,
     hitWindow: 125.0,
     normalPerfect: 41.7,
@@ -1494,29 +1485,14 @@
     holdEndLateBad: 141.7,
     hitLine: 73.47,
   };
-  const JUDGE_LANE_OFFSET_NORMAL = OSE ? OSE.JUDGE_TUNING.NORMAL_LANE_OFFSET : 1.25;
-  const JUDGE_LANE_OFFSET_LONG = OSE ? OSE.JUDGE_TUNING.LONG_LANE_OFFSET : 1.5;
-  const JUDGE_LANE_OFFSET_FLICK = OSE ? OSE.JUDGE_TUNING.FLICK_LANE_OFFSET : 1.5;
-  const liveClock = OSE ? new OSE.LiveClock() : null;
+  const liveClock = SONOLUS ? new SONOLUS.LiveClock() : null;
   const pendingTouchEvents = [];
   const judgedTouchTimes = new Map();
   let lastInputFrameNow = 0;
 
-  function getNoteLaneOffset(note) {
-    if (note.flick || note.tailFlick) return JUDGE_LANE_OFFSET_FLICK;
-    if (note.isHold) return JUDGE_LANE_OFFSET_LONG;
-    return JUDGE_LANE_OFFSET_NORMAL;
-  }
-
   function isFlickDirectionValid(dir, dx, dy) {
-    if (!OSE) {
-      if (!dir || dir === 'up') return true;
-      const ady = Math.abs(dy || 0);
-      if (dir === 'left') return !(dx > 6 && dx > ady * 0.45);
-      if (dir === 'right') return !(dx < -6 && -dx > ady * 0.45);
-      return true;
-    }
-    return OSE.FlickGesture.tryUpdate(dx || 0, dy || -20, OSE.REFERENCE_FRAME_SECONDS, dir, 0.01).trueDirection;
+    if (SONOLUS) return SONOLUS.checkDirectionMatches(dir, dx || 0, dy || -20);
+    return true;
   }
 
   function calcScoreRank(sc) {
@@ -2258,7 +2234,7 @@
         tailTrace: n.tailTrace,
         ticks: isHold ? buildHoldTickTimes(n.at, n.endAt, beatMs) : [],
       };
-      return sum + (OSJ ? OSJ.countFor(probe, releaseTails) : 1);
+      return sum + (SONOLUS ? SONOLUS.countFor(probe, releaseTails) : 1);
     }, 0);
   }
 
@@ -2907,8 +2883,8 @@
   }
 
   function applyLiveSettings() {
-    // Exact OpenSekai / Project SEKAI speed curve (LiveConfig.NoteDisplayOffsetTimeFor)
-    timing.lead = Math.round(OSE ? OSE.noteDisplayOffsetTimeMs(liveSettings.speed) : (5507 / liveSettings.speed));
+    // Exact Sonolus / Project SEKAI speed curve (sekai/lib/layout.py: preempt_time)
+    timing.lead = Math.round(SONOLUS ? SONOLUS.preemptTimeMs(liveSettings.speed) : (5507 / liveSettings.speed));
     // Invisible soft-edge top clip mask for Upper Hidden (no black box blocking lane/jacket!)
     const yTopPct = 64 / 560 * 100;
     const yJudgePct = 411.4 / 560 * 100;
@@ -3892,7 +3868,7 @@
         hiddenTail: Boolean(isHold && src.hiddenTail),
         tailDone: false,
         headState: 'pending', // 'pending' | 'hit' | 'missed'
-        holdState: 'scrolling', // OpenSekai LongNote.Body: 'scrolling' | 'input' | 'last' | 'release'
+        holdState: 'scrolling', // Sonolus ActiveSlideConnector state: 'scrolling' | 'input' | 'last' | 'release'
         graceStartedAt: 0,
         holding: false,
         lastHeldAt: 0,
@@ -3908,7 +3884,7 @@
       };
       notes.push(entry);
       const songReleaseTails = shouldJudgeReleaseTails(songData?.id);
-      totalJudgements += OSJ ? OSJ.countFor(entry, songReleaseTails) : 1;
+      totalJudgements += SONOLUS ? SONOLUS.countFor(entry, songReleaseTails) : 1;
       if (!entry.hiddenHead) {
         const lastGroup = groups.at(-1);
         if (lastGroup && Math.abs(lastGroup.at - entry.at) <= 14) {
@@ -3942,10 +3918,13 @@
       });
     }
 
-    judgeSession = OSJ ? OSJ.createSession({
+    judgeSession = SONOLUS ? SONOLUS.createSession({
       notes,
       samplePath: samplePathAt,
-      flickDistancePx: FLICK_DISTANCE_PX,
+      getLaneWidthPx: () => {
+        const r = noteField ? noteField.getBoundingClientRect() : null;
+        return r && r.width > 0 ? (r.width * (laneGeo.wJudge / 100)) / 12 : 72;
+      },
       releaseTails: shouldJudgeReleaseTails(songData?.id),
       callbacks: { judge: applyJudgement, pickup: onHoldPickup },
     }) : null;
@@ -4026,7 +4005,7 @@
       if (judgeImg.hidden) judgeImg.hidden = false;
     }
     if (timingImg) {
-      const justHalf = OSE ? OSE.ON_TIME_HALF_MS : 8.333;
+      const justHalf = SONOLUS ? SONOLUS.ON_TIME_HALF_MS : 8.333;
       const isFastLate = desc
         ? (desc === 'FAST' || desc === 'LATE')
         : (Math.abs(timingOffset) > justHalf);
@@ -4055,13 +4034,13 @@
   laneGeo.yVanish = laneGeo.yTop - (laneGeo.yJudge - laneGeo.yTop) * laneGeo.r / (1 - laneGeo.r);
   laneGeo.yVanishSvg = 64 - (411.4 - 64) * laneGeo.r / (1 - laneGeo.r);
 
-  // Exact OpenSekai / Project SEKAI exponential approach projection (LiveConfig.GetNoteViewProgress):
+  // Exact Sonolus / Project SEKAI exponential approach projection (shared/src/engine/data/note.ts: approach):
   // linearProgress = 1 - visDelta / timing.lead (0 at top spawn, 1 at judge line)
   // viewProgress = 1.06^((min(p, 2) - 1) * 45), hidden if <= 0.04
-  // Zero-allocation projection helper for hot loops (MikuMikuWorld / OpenSekai exponential approach)
+  // Zero-allocation projection helper for hot loops
   function projectNoteInto(visDelta, out) {
     const linearProgress = 1 - visDelta / Math.max(1, timing.lead);
-    const vp = OSE ? OSE.getNoteViewProgress(linearProgress) : Math.pow(laneGeo.r, visDelta / Math.max(1, timing.lead));
+    const vp = SONOLUS ? SONOLUS.approachProgress(linearProgress) : Math.pow(laneGeo.r, visDelta / Math.max(1, timing.lead));
     const s = vp <= 0 ? 0 : (vp > 1.12 ? 1.12 : vp);
     out.s = s;
     out.yPct = laneGeo.yVanish + s * (laneGeo.yJudge - laneGeo.yVanish);
@@ -4072,7 +4051,7 @@
 
   function projectNote(visDelta) {
     const linearProgress = 1 - visDelta / Math.max(1, timing.lead);
-    const vp = OSE ? OSE.getNoteViewProgress(linearProgress) : Math.pow(laneGeo.r, visDelta / Math.max(1, timing.lead));
+    const vp = SONOLUS ? SONOLUS.approachProgress(linearProgress) : Math.pow(laneGeo.r, visDelta / Math.max(1, timing.lead));
     const s = vp <= 0 ? 0 : Math.min(1.12, vp);
     const yPct = laneGeo.yVanish + s * (laneGeo.yJudge - laneGeo.yVanish);
     const trackW = s * laneGeo.wJudge;
@@ -4306,8 +4285,8 @@
     triggerLaneFlash(lane, note.critical, w);
   }
 
-  // One input frame: this frame's touch samples go to the OpenSekai session on the music clock.
-  function processOpenSekaiInputFrame(now, elapsed) {
+  // One input frame: this frame's touch samples go to the Sonolus play session on the music clock.
+  function processSonolusInputFrame(now, elapsed) {
     lastInputFrameNow = now;
     if (!running || paused || !judgeSession) {
       pendingTouchEvents.length = 0;
@@ -4358,7 +4337,7 @@
 
   function drawRhythm(now) {
     if (!running) return;
-    // Exact OpenSekai monotonic AudioClockDrift (9-sample lower-quartile dead-band + 1%/2s slew, NEVER steps backwards)
+    // Monotonic audio-synced clock (9-sample lower-quartile dead-band + 1%/2s slew, NEVER steps backwards)
     let elapsed;
     if (liveClock) {
       // QA 判定模拟插件若正在用 4ms 定时器推进同一只 LiveClock，rAF 回调就不再把它往回拨
@@ -4385,13 +4364,20 @@
       try { window.FinaleJudgeSim.onHostFrame(now, elapsed); } catch (err) { console.error('[FinaleJudgeSim]', err); }
     }
 
-    // Process queued pointer & keyboard events through OpenSekai's multi-touch pipeline before rendering!
-    processOpenSekaiInputFrame(now, elapsed);
+    // Process queued pointer & keyboard events through Sonolus's multi-touch pipeline before rendering!
+    processSonolusInputFrame(now, elapsed);
     if (window.FinaleJudgeSim && typeof window.FinaleJudgeSim.onHostFramePost === 'function') {
       try { window.FinaleJudgeSim.onHostFramePost(now, elapsed); } catch (err) { console.error('[FinaleJudgeSim]', err); }
     }
     if (!running) return;
-    if (mmwAutoScaler) mmwAutoScaler.tick(now);
+    if (mmwAutoScaler) {
+      mmwAutoScaler.tick(now);
+      // Prefer 120Hz (60Hz on 60Hz-only displays): only pace redraws down to 120Hz on >135Hz screens
+      if (mmwAutoScaler.shouldSkipRender && mmwAutoScaler.shouldSkipRender(now)) {
+        frameId = requestAnimationFrame(drawRhythm);
+        return;
+      }
+    }
 
     const nowPos = scrollPosAt(elapsed);
     if (nowPos > maxPosSeenSoFar) maxPosSeenSoFar = nowPos;

@@ -1,4 +1,5 @@
 import AVFoundation
+import QuartzCore
 import UIKit
 import WebKit
 
@@ -13,6 +14,8 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
     private var usingCustomScheme = false
     private var pageLoaded = false
     private var loadWatchdog: DispatchWorkItem?
+    private var proMotionLink: CADisplayLink?
+    private var targetRefreshHz: Int = 60
 
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -24,6 +27,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 20 / 255.0, green: 24 / 255.0, blue: 43 / 255.0, alpha: 1.0)
         configureAudioSession()
+        configurePreferredRefreshRate()
         UIApplication.shared.isIdleTimerDisabled = true
 
         guard let assetsURL = Bundle.main.resourceURL?.appendingPathComponent("assets", isDirectory: true) else {
@@ -44,6 +48,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
         // Disable iOS pinch/double-tap zoom & long-press callout while preserving <input> editing
         let iosGuardJS = """
         (function() {
+          window.__FINALE_TARGET_FPS__ = \(targetRefreshHz);
           document.addEventListener('gesturestart', function(e) { e.preventDefault(); }, { passive: false });
           document.addEventListener('gesturechange', function(e) { e.preventDefault(); }, { passive: false });
           document.addEventListener('gestureend', function(e) { e.preventDefault(); }, { passive: false });
@@ -87,6 +92,12 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
             self,
             selector: #selector(handleDidBecomeActive),
             name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleWillResignActive),
+            name: UIApplication.willResignActiveNotification,
             object: nil
         )
         NotificationCenter.default.addObserver(
@@ -140,17 +151,50 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
 
     deinit {
         loadWatchdog?.cancel()
+        proMotionLink?.invalidate()
+        proMotionLink = nil
         NotificationCenter.default.removeObserver(self)
         server?.stop()
     }
 
+    private func configurePreferredRefreshRate() {
+        let maxFps = UIScreen.main.maximumFramesPerSecond
+        targetRefreshHz = maxFps >= 120 ? 120 : 60
+        if targetRefreshHz >= 120 {
+            if proMotionLink == nil {
+                let link = CADisplayLink(target: self, selector: #selector(handleProMotionTick))
+                if #available(iOS 15.0, *) {
+                    link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+                } else {
+                    link.preferredFramesPerSecond = 120
+                }
+                link.add(to: .main, forMode: .common)
+                proMotionLink = link
+            }
+            proMotionLink?.isPaused = false
+        } else {
+            proMotionLink?.invalidate()
+            proMotionLink = nil
+        }
+    }
+
+    @objc private func handleProMotionTick() {
+        // Keeps ProMotion compositor engaged at 120Hz during active gameplay on 120Hz iPad Pro / iPhone Pro.
+    }
+
+    @objc private func handleWillResignActive() {
+        proMotionLink?.isPaused = true
+    }
+
     @objc private func handleWillEnterForeground() {
+        configurePreferredRefreshRate()
         configureAudioSession()
         restartServerIfNeeded()
         resumeWebAudio()
     }
 
     @objc private func handleDidBecomeActive() {
+        configurePreferredRefreshRate()
         configureAudioSession()
         restartServerIfNeeded()
         resumeWebAudio()
