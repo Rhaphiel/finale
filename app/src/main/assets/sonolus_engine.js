@@ -211,7 +211,16 @@
     }
     step(nowPerfMs, audioMs = null) {
       this.prevMusicMs = this.musicMs;
-      let dt = Math.max(0, Math.min(100, nowPerfMs - this.lastPerfMs));
+      if (!Number.isFinite(nowPerfMs)) return this.musicMs;
+      // A long rAF gap (a 100-250ms paint/GC stall on a WebView) is REAL time:
+      // audio keeps playing during it. Capping dt at 100ms made the music clock
+      // fall behind, then jump forward 9 samples later (visible chart twitch and
+      // inputs that arrive after the note's judge window). Let the monotonic
+      // clock travel the full elapsed time; the audio drift sampler corrects
+      // only the small remainder.
+      const rawDt = nowPerfMs - this.lastPerfMs;
+      if (rawDt <= 0) return this.musicMs;
+      let dt = Math.min(5000, rawDt);
       this.lastPerfMs = nowPerfMs;
 
       if (this.waitRemainingMs > 0) {
@@ -236,7 +245,7 @@
             this.waitRemainingMs = 0;
             this.drift.reset();
           } else if (corr.kind === 'wait') {
-            this.waitRemainingMs = corr.waitMs;
+            this.waitRemainingMs = Math.min(250, corr.waitMs);
             this.rateScale = 1;
             this.drift.reset();
           } else if (corr.kind === 'slew') {
@@ -259,8 +268,10 @@
     }
     resolveInputMusicMs(eventPerfMs, framePerfMs) {
       if (!Number.isFinite(eventPerfMs) || !Number.isFinite(framePerfMs)) return this.musicMs;
-      const age = Math.max(0, Math.min(250, framePerfMs - eventPerfMs));
-      return Math.max(0, this.musicMs - age);
+      // Keep the event's real age even if a paint stall delayed this frame;
+      // 250ms was too tight when the WebView takes a 250-400ms hitch.
+      const age = Math.max(0, Math.min(1000, framePerfMs - eventPerfMs));
+      return Math.max(0, this.musicMs - age * (this.rateScale || 1));
     }
   }
 
@@ -763,6 +774,36 @@
         }
         if (!anyAssigned) break;
       }
+
+      // Shared-boundary chord (project rule): one finger planted exactly on the
+      // touching edge of two simultaneous tap/hold-head notes hits BOTH notes.
+      // Same-lane stacked notes still require two fingers; this only fills in a
+      // second note whose actual note segment meets the first at that edge.
+      for (let i = 0; i < nT; i += 1) {
+        const touch = frameTouches[i];
+        if (!touch.started) continue;
+        let first = null;
+        for (let ni = 0; ni < activeTaps.length; ni += 1) {
+          if (activeTaps[ni].capturedTouchId === touch.id) { first = activeTaps[ni]; break; }
+        }
+        if (!first || (first.kind !== 'tap' && first.kind !== 'headTap')) continue;
+        for (let ni = 0; ni < activeTaps.length; ni += 1) {
+          const other = activeTaps[ni];
+          if (other === first || other.capturedTouchId !== null) continue;
+          if (other.kind !== 'tap' && other.kind !== 'headTap') continue;
+          if (Math.abs(other.targetTime - first.targetTime) > 14) continue;
+          const overlapL = Math.max(first.bounds.segL, other.bounds.segL);
+          const overlapR = Math.min(first.bounds.segR, other.bounds.segR);
+          if (overlapR - overlapL > 0.05) continue;
+          const edge = (overlapL + overlapR) * 0.5;
+          if (Math.abs(touch.lane - edge) > 0.16) continue;
+          if (!containsLane(other.bounds, touch.lane)) continue;
+          if (touch.startTime < other.inputMin || touch.startTime > other.inputMax) continue;
+          other.capturedTouchId = touch.id;
+          other.capturedTouchTime = Math.min(touch.time, touch.startTime);
+          break;
+        }
+      }
     }
 
     // Exact Sonolus preassign_releases() (sekai/play/input_manager.py:175-246)
@@ -996,6 +1037,31 @@
     }
 
     // ---------------- Main Per-Frame Play Loop ----------------
+    // A paint/GC hitch can make this frame later than a note's inputMax even
+    // though the pointer event itself happened inside the window. Accept a
+    // newly started (tap/head) or ended (release tail) touch whose OWN event
+    // time is still in the window; otherwise that valid input is discarded as
+    // a late MISS just because rAF arrived late.
+    function hasFreshInputForLateEntity(ent, frameTouches) {
+      if (ent.capturedTouchId !== null) return false;
+      if (isTapKind(ent.kind)) {
+        for (let i = 0; i < frameTouches.length; i += 1) {
+          const t = frameTouches[i];
+          if (!t.started) continue;
+          if (t.startTime < ent.inputMin || t.startTime > ent.inputMax) continue;
+          if (containsLane(ent.bounds, t.lane)) return true;
+        }
+      } else if (isReleaseKind(ent.kind)) {
+        for (let i = 0; i < frameTouches.length; i += 1) {
+          const t = frameTouches[i];
+          if (!t.ended) continue;
+          if (t.time < ent.inputMin || t.time > ent.inputMax) continue;
+          if (containsLane(ent.bounds, t.lane)) return true;
+        }
+      }
+      return false;
+    }
+
     function frame(nowMs, batch = []) {
       const dtMs = lastFrameMs != null && nowMs > lastFrameMs ? Math.min(nowMs - lastFrameMs, 100) : FRAME_MS;
       lastFrameMs = nowMs;
@@ -1026,7 +1092,8 @@
           continue;
         }
 
-        if (nowMs <= ent.inputMax) {
+        const lateButValid = nowMs > ent.inputMax && hasFreshInputForLateEntity(ent, frameTouches);
+        if (nowMs <= ent.inputMax || lateButValid) {
           windowEntities.push(ent);
           if (ent.capturedTouchId === null) {
             if (isTapKind(ent.kind)) {

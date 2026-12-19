@@ -1489,6 +1489,7 @@
   const pendingTouchEvents = [];
   const judgedTouchTimes = new Map();
   let lastInputFrameNow = 0;
+  let liveInputPumpTimer = 0;
 
   function isFlickDirectionValid(dir, dx, dy) {
     if (SONOLUS) return SONOLUS.checkDirectionMatches(dir, dx || 0, dy || -20);
@@ -3409,6 +3410,7 @@
       cancelAnimationFrame(frameId);
       frameId = 0;
       if (mmwAutoScaler) mmwAutoScaler.pause();
+      stopLiveInputPump();
       stopSongAudio();
       judgeSession?.reset();
       pendingTouchEvents.length = 0;
@@ -3464,6 +3466,7 @@
       if (mmwAutoScaler) mmwAutoScaler.pause();
       paused = false;
       startLiveSongAt(liveClock ? liveClock.musicMs : (nowPerf - startedAt));
+      startLiveInputPump();
       frameId = requestAnimationFrame(drawRhythm);
     }
   }
@@ -3535,6 +3538,7 @@
 
   function stopRhythm() {
     clearIntroTimers();
+    stopLiveInputPump();
     stopSongAudio();
     running = false;
     judgeSession = null;
@@ -3984,6 +3988,7 @@
 
     // Start sample-accurate Web Audio API song playback (zero jitter!)
     startLiveSongAt(0);
+    startLiveInputPump();
 
     frameId = requestAnimationFrame(drawRhythm);
   }
@@ -4335,23 +4340,52 @@
     return ctx.currentTime - Math.min(0.2, Math.max(0, latency));
   }
 
+  function liveAudioMsAt(perfNow) {
+    if (songClockActive && seCtx && seCtx.state === 'running') {
+      return (heardContextTime(seCtx, perfNow) - songClockZeroCtx) * 1000;
+    }
+    if (songAudioEl && !songAudioEl.paused && songAudioEl.currentTime > 0) {
+      return songAudioEl.currentTime * 1000 + activeAudioLeadInMs;
+    }
+    return null;
+  }
+
+  // rAF can be delayed 100-250ms by a heavy Canvas/WebView paint. Inputs must NOT wait for it:
+  // by the next rAF the note may already be past inputMax, so Sonolus frame() would reject the
+  // (correctly timestamped) touch as a late MISS. A 4ms pump advances the same LiveClock to the
+  // real event time and runs only the pending input batch through the same judgeSession.
+  function liveInputPumpTick() {
+    if (!running || paused || !liveClock || !judgeSession) return;
+    if (autoLiveRun || pendingTouchEvents.length === 0) return;
+    const perfNow = performance.now();
+    const musicMs = liveClock.step(perfNow, liveAudioMsAt(perfNow));
+    const elapsedNow = musicMs - liveSettings.offset;
+    judgeSimElapsed = elapsedNow;
+    processSonolusInputFrame(perfNow, elapsedNow);
+  }
+
+  function startLiveInputPump() {
+    stopLiveInputPump();
+    if (!liveClock) return;
+    liveInputPumpTimer = window.setInterval(liveInputPumpTick, 4);
+  }
+
+  function stopLiveInputPump() {
+    if (!liveInputPumpTimer) return;
+    window.clearInterval(liveInputPumpTimer);
+    liveInputPumpTimer = 0;
+  }
+
   function drawRhythm(now) {
     if (!running) return;
     // Monotonic audio-synced clock (9-sample lower-quartile dead-band + 1%/2s slew, NEVER steps backwards)
     let elapsed;
+    let clockNow = now;
     if (liveClock) {
-      // QA 判定模拟插件若正在用 4ms 定时器推进同一只 LiveClock，rAF 回调就不再把它往回拨
-      // （rAF 的 now 是 vsync 时刻，可能略早于刚触发过的定时器时刻，否则会重复计时）。
-      let clockNow = now;
-      if (window.FinaleJudgeSimHost && window.FinaleJudgeSimHost._clockTimerDriven && liveClock.lastPerfMs > clockNow) {
-        clockNow = liveClock.lastPerfMs;
-      }
-      let audioMs = null;
-      if (songClockActive && seCtx && seCtx.state === 'running') {
-        audioMs = (heardContextTime(seCtx, clockNow) - songClockZeroCtx) * 1000;
-      } else if (songAudioEl && !songAudioEl.paused && songAudioEl.currentTime > 0) {
-        audioMs = songAudioEl.currentTime * 1000 + activeAudioLeadInMs;
-      }
+      // 4ms 输入泵（或 QA 定时器）可能已经用更晚的 performance.now() 推进过同一只 LiveClock；
+      // rAF 的 now 是 vsync 时刻，可能略早，不能把 lastPerfMs 往回拨（否则重复计时）。
+      if (liveClock.lastPerfMs > clockNow) clockNow = liveClock.lastPerfMs;
+      const audioMs = liveAudioMsAt(clockNow);
       const musicMs = liveClock.step(clockNow, audioMs);
       elapsed = musicMs - liveSettings.offset;
     } else {
@@ -4365,7 +4399,7 @@
     }
 
     // Process queued pointer & keyboard events through Sonolus's multi-touch pipeline before rendering!
-    processSonolusInputFrame(now, elapsed);
+    processSonolusInputFrame(clockNow, elapsed);
     if (window.FinaleJudgeSim && typeof window.FinaleJudgeSim.onHostFramePost === 'function') {
       try { window.FinaleJudgeSim.onHostFramePost(now, elapsed); } catch (err) { console.error('[FinaleJudgeSim]', err); }
     }
